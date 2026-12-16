@@ -1,4 +1,7 @@
 import './ui/menu.css'
+import './ui/hud.css'
+import { Hud } from './ui/hud.ts'
+import { Controls } from './input.ts'
 import './ui/panels.css'
 import { injectIcons, el } from './ui/icons.ts'
 import { Panels, getPreferences, applyPreferences, updateScreenButton } from './ui/panels.ts'
@@ -18,6 +21,9 @@ let world: RescueWorld | undefined
 let lastTime = 0
 let frameId = 0
 
+const hud = new Hud()
+const controls = new Controls(() => (panels.page ? undefined : game), prefs)
+
 injectIcons()
 applyPreferences(prefs)
 document.addEventListener('fullscreenchange', updateScreenButton)
@@ -26,6 +32,7 @@ window.addEventListener('resize', () => world?.resize())
 async function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   if (!loading.hidden) return
   panels.dismiss()
+  controls.reset()
   audio.reset()
   audio.unlock()
   loading.hidden = false
@@ -40,6 +47,7 @@ async function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
     home.hidden = true
     play.hidden = false
     world.render(game, 0)
+    hud.draw(game, world)
     lastTime = performance.now()
     frameId = requestAnimationFrame(frame)
   } catch (error) {
@@ -58,11 +66,12 @@ function frame(now: number) {
   lastTime = now
   audio.quiet(!!panels.page)
   if (!panels.page) {
-    game.tick(game.phase === 'descent' ? Math.min(delta, 0.22) : delta)
+    controls.step(game, delta)
     audio.update(game)
     world.render(game, delta)
+    hud.draw(game, world)
     if (game.phase === 'result') panels.result(game)
-  }
+  } else controls.reset()
   frameId = requestAnimationFrame(frame)
 }
 
@@ -87,12 +96,18 @@ document.addEventListener('click', (event) => {
       home.hidden = false
       play.hidden = true
       break
+    case 'interact':
+    case 'skip':
+      break
     case 'pause':
       panels.pause()
       break
     case 'retryConfirm':
     case 'homeConfirm':
       panels.confirm(action === 'retryConfirm')
+      break
+    case 'guide1':
+      panels.guide(1)
       break
     case 'guide':
       panels.guide()
@@ -121,13 +136,18 @@ document.addEventListener('click', (event) => {
 })
 
 document.addEventListener('keydown', (event) => {
-  if (!game || panels.page || event.repeat) return
+  if (!game || panels.page || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return
   if (event.code === 'Escape') {
     event.preventDefault()
     panels.pause()
   }
-  if (event.code === 'Space') {
-    event.preventDefault()
-    game.startSearch()
+  if (event.code === 'KeyH') panels.guide()
+})
+document.addEventListener('visibilitychange', () => {
+  lastTime = performance.now()
+  if (document.hidden && game && !panels.page) {
+    controls.reset()
+    audio.quiet(true)
+    panels.pause()
   }
 })

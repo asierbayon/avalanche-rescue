@@ -1,0 +1,291 @@
+import { PICKUP_RANGE, formatTime, type Rescue } from '../sim/rescue.ts'
+import { BURIED, RELEASE, bearing, clamp, distance, skiLine, wrap, type Point } from '../sim/terrain.ts'
+import type { RescueWorld } from '../world/world.ts'
+import { el, svg, type Icon } from './icons.ts'
+import { guidance, prompt, workLabels, type Action } from './prompts.ts'
+
+const belt: [Action, string, Icon, string, string][] = [
+  ['beacon', '1', 'beacon', 'Beacon', 'Switch between search and send'],
+  ['takeProbe', '2', 'probe', 'Probe', 'Take the probe'],
+  ['takeShovel', '3', 'shovel', 'Shovel', 'Take the shovel'],
+  ['pack', '4', 'pack', 'Drop pack', 'Set down your backpack'],
+  ['call', 'C', 'call', 'Call', 'Call mountain rescue'],
+  ['assess', 'X', 'scan', 'Safety', 'Check the slope for hazards'],
+]
+
+const circle = (action: string, icon: Icon, label: string) =>
+  `<button class="circle" data-ui="${action}" aria-label="${label}" title="${label}">${svg(icon)}</button>`
+const tag = (id: string) => `<div id="${id}" class="tag" hidden><span></span><i></i></div>`
+const tape = Array.from(
+  { length: 32 },
+  (_, i) => `<span>${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][i % 8]}</span>`,
+).join('')
+
+function write(node: HTMLElement, text: string) {
+  if (node.textContent !== text) node.textContent = text
+}
+function html(node: HTMLElement, text: string) {
+  if (node.dataset.content === text) return
+  node.dataset.content = text
+  node.innerHTML = text
+}
+function show(node: HTMLElement, visible: boolean) {
+  if (node.hidden === visible) node.hidden = !visible
+}
+
+export class Hud {
+  root = el('#hud')
+  constructor() {
+    this.root.innerHTML = `
+      <div id="vignette"></div>
+      <div id="clock" hidden>
+        <div class="timer-icon">${svg('timer')}</div>
+        <div class="readout">
+          <div><span id="clock-name">Burial time</span> <b id="rate"></b></div>
+          <time id="time">00:00</time>
+        </div>
+        <span id="danger"></span>
+        <div class="clock-track"><div></div></div>
+      </div>
+      <div id="opening" class="opening">${svg('peak')}<span>Val d’Anniviers <b> / </b> 2,840 m</span></div>
+      <nav class="icon-row game-options" aria-label="In-game options">
+        ${circle('guide', 'book', 'Field guide')}
+        ${circle('sound', 'sound', 'Mute sound')}
+        ${circle('pause', 'pause', 'Pause')}
+      </nav>
+      <div id="caption" class="opening"></div>
+      <button id="skip" data-ui="skip" class="opening">Skip intro <kbd>Space</kbd>${svg('arrow')}</button>
+      <div id="mission" hidden>
+        <button id="heading" data-action="downhill" title="Look downhill (R)" aria-label="Look downhill"><span id="tape">${tape}</span></button>
+        <div id="advice"><h3></h3><p></p></div>
+        <div id="signal" hidden>
+          <i>${svg('up')}</i><strong></strong><span></span>
+        </div>
+        <div id="stick" aria-label="Drag to move"><i></i></div>
+        <div class="crosshair"></div>
+        <div id="notice" role="status" hidden></div>
+        <div id="foot-controls">
+          <button id="interact" data-ui="interact" hidden></button>
+          <div id="work" hidden>
+            <div><strong></strong><span></span></div>
+            <div class="work-track"><div></div></div>
+            <button data-ui="interact">Stop <kbd>E</kbd></button>
+          </div>
+          <div id="tools" role="group" aria-label="Rescue equipment">
+            ${belt
+              .map(
+                ([a, k, icon, title, hint]) => `
+            <button data-action="${a}" id="slot-${a}" title="${hint} (${k})">
+              <kbd>${k}</kbd>${svg(icon)}<span>${title}</span>
+            </button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+        <button id="shortcuts" data-ui="guide1" aria-label="Show controls"><span><kbd>WASD</kbd> Move</span>
+          <span>${svg('mouse')} Drag to look</span></button>
+        <button id="reset-view" data-action="downhill"><kbd>R</kbd> Look downhill ${svg('compass')}</button>
+      </div>
+      ${tag('focus')}${tag('pack-mark')}${tag('dig-mark')}`
+  }
+
+  draw(g: Rescue, world: RescueWorld) {
+    const intro = g.phase === 'descent'
+    show(el('#mission'), !intro)
+    show(el('#skip'), intro)
+    show(el('#opening'), intro && g.intro < BURIED)
+    show(el('#caption'), intro)
+    show(el('#clock'), !intro || g.intro >= BURIED)
+    for (const name of ['focus', 'pack-mark', 'dig-mark']) show(el('#' + name), false)
+    this.clock(g)
+    if (intro) {
+      this.opening(g, world)
+      return
+    }
+    const angle = (wrap(g.yaw) * 180) / Math.PI
+    el('#tape').style.transform = 'translateX(' + (-angle * 1.6 - 36) + 'px)'
+    const advice = el('#advice')
+    show(advice, g.options.guided)
+    if (g.options.guided) {
+      const [title, tip] = guidance(g)
+      write(el('#advice h3'), title)
+      write(el('#advice p'), tip)
+    }
+    this.markers(g, world)
+    this.equipment(g)
+    this.actions(g)
+    this.reading(g)
+    const notice = el('#notice')
+    show(notice, !!g.notice)
+    if (g.notice) {
+      notice.dataset.kind = g.notice.kind
+      write(notice, g.notice.text)
+    }
+  }
+
+  private opening(g: Rescue, world: RescueWorld) {
+    const t = g.intro
+    const caption = el('#caption')
+    const state = t < RELEASE ? 'start' : t < BURIED ? 'slide' : 'gone'
+    caption.dataset.state = state
+    html(
+      caption,
+      state === 'start'
+        ? '<b>Léo</b> I’ll go first. Watch my line.'
+        : state === 'slide'
+          ? '<b>Avalanche!</b> Keep your eyes on Léo.'
+          : 'Léo’s gone under. Remember where you last saw him.',
+    )
+    if (t < 6.22) this.mark('focus', world, skiLine(t, g.mirror), 1.96, 'Léo', 'partner', true)
+    else if (g.options.guided && t >= 7.45) this.mark('focus', world, g.lastSeen, 1, 'Last seen', 'last')
+  }
+  private clock(g: Rescue) {
+    const node = el('#clock')
+    const label = g.airway ? 'Rescue time' : 'Burial time'
+    const value = formatTime(g.airway ? g.elapsed : g.burial)
+    const status = g.airway
+      ? 'Airway clear'
+      : g.risk === 'critical'
+        ? 'Injury risk'
+        : g.risk === 'high'
+          ? 'Low oxygen'
+          : 'Buried'
+    node.dataset.risk = g.airway ? 'clear' : g.risk
+    write(el('#clock-name'), label)
+    write(el('#time'), value)
+    write(el('#rate'), g.phase === 'descent' ? '1×' : g.options.rate + '×')
+    write(el('#danger'), status)
+    el('.clock-track div').style.transform =
+      'scaleX(' + (g.airway ? 1 : Math.max(0, 1 - g.burial / g.limit)) + ')'
+  }
+
+  private markers(g: Rescue, world: RescueWorld) {
+    const lostPack =
+      g.pack &&
+      (g.missingGear || g.packDistance < 5 || Math.abs(wrap(bearing(g.player, g.pack) - g.yaw)) < 1)
+    if (g.pack && lostPack) {
+      const text = 'Pack · ' + Math.ceil(g.packDistance) + ' m'
+      this.mark('pack-mark', world, g.pack, 0.85, text, 'rucksack', false, g.missingGear)
+    }
+    if (!g.options.guided || (g.pack && g.missingGear && g.packDistance > PICKUP_RANGE)) return
+    if (g.strike || g.exposed) {
+      if (distance(g.player, g.anchor) > 0.81 && !g.task) {
+        this.mark(
+          'focus',
+          world,
+          g.anchor,
+          g.exposed ? 0.45 : 1.34,
+          g.exposed ? 'Léo' : 'Probe · ' + g.depth.toFixed(1) + ' m',
+          'strike',
+          false,
+          !g.withinReach,
+        )
+      }
+      if (!g.exposed && g.withinReach && !g.downhill && !g.task)
+        this.mark('dig-mark', world, g.digSpot, 0.22, 'Dig here', 'dig')
+    } else if (!g.reading && g.player.z < g.lastSeen.z - 1.25) {
+      this.mark('focus', world, g.lastSeen, 0.58, 'Last seen', 'last', false, true)
+    }
+  }
+  private mark(
+    id: string,
+    world: RescueWorld,
+    p: Point,
+    h: number,
+    label: string,
+    type: string,
+    before = false,
+    pin = false,
+  ) {
+    const q = world.project(p, h, before)
+    const marker = el('#' + id)
+    const minY = world.width < 580 ? 156 : 119
+    const maxY = world.height - (before ? 74 : world.height < 520 ? 102 : 162)
+    const off = !q.inFront || q.x < 49 || q.x > world.width - 49 || q.y < minY || q.y > maxY
+    if (off && !pin) return
+    marker.dataset.type = type
+    marker.classList.toggle('edge', off)
+    const x = q.inFront ? q.x : q.x < world.width / 2 ? world.width : 0
+    const y = !q.inFront ? world.height * 0.43 : q.y
+    marker.style.transform =
+      'translate(' +
+      Math.round(clamp(x, 65, world.width - 65)) +
+      'px,' +
+      Math.round(clamp(y, minY, maxY)) +
+      'px) translate(-50%, -100%)'
+    write(
+      marker.querySelector('span')!,
+      off ? (x < world.width / 2 ? '‹ ' + label : label + ' ›') : label,
+    )
+    show(marker, true)
+  }
+
+  private equipment(g: Rescue) {
+    for (const [action] of belt) {
+      const button = el<HTMLButtonElement>('#slot-' + action)
+      const on =
+        (action === 'beacon' && g.tool === 'beacon') ||
+        (action === 'takeProbe' && g.tool === 'probe') ||
+        (action === 'takeShovel' && g.tool === 'shovel')
+      const done =
+        (action === 'call' && g.called) ||
+        (action === 'assess' && g.checked) ||
+        (action === 'takeProbe' && g.strike !== null)
+      const missing =
+        g.pack &&
+        (action === 'pack' ||
+          (action === 'takeProbe' && g.inHand !== 'probe' && !g.strike) ||
+          (action === 'takeShovel' && g.inHand !== 'shovel'))
+      button.dataset.state = done ? 'done' : on ? 'active' : missing ? 'away' : ''
+      button.disabled = !!g.task || done
+      button.setAttribute('aria-pressed', String(on || done))
+    }
+    const pack = g.pack ? (g.packDistance <= PICKUP_RANGE ? 'Pick up' : 'Find pack') : 'Drop pack'
+    write(el('#slot-pack span'), pack)
+    el('#slot-pack').title = pack + ' (4)'
+    write(el('#slot-assess span'), g.checked ? 'Checked' : 'Safety')
+    write(el('#slot-call span'), g.called ? 'Called' : 'Call')
+  }
+
+  private actions(g: Rescue) {
+    const interaction = el('#interact')
+    const work = el('#work')
+    const current = prompt(g)
+    show(interaction, !g.task && !!current)
+    show(work, !!g.task)
+    if (g.task) {
+      const { kind, elapsed, duration } = g.task
+      write(el('#work strong'), workLabels[kind])
+      write(el('#work span'), Math.ceil(duration - elapsed) + 's')
+      el('.work-track div').style.transform = 'scaleX(' + elapsed / duration + ')'
+    } else if (current) {
+      const [, icon, label] = current
+      if (interaction.dataset.label !== label) {
+        interaction.dataset.label = label
+        interaction.innerHTML = svg(icon) + label + '<kbd>E</kbd>'
+      }
+    }
+  }
+
+  private reading(g: Rescue) {
+    const node = el('#signal')
+    const visible =
+      (g.tool === 'beacon' || g.searching) &&
+      !g.strike &&
+      !g.exposed &&
+      !g.missingGear &&
+      g.task?.kind !== 'call'
+    show(node, visible)
+    if (!visible) return
+    const r = g.reading
+    node.dataset.fine = String(r?.turn === null)
+    show(el('#signal i'), !!r && r.turn !== null)
+    if (r?.turn) el('#signal i').style.transform = 'rotate(' + r.turn + 'rad)'
+    else el('#signal i').style.transform = ''
+    write(el('#signal strong'), r ? r.distance.toFixed(1) + ' m' : g.searching ? 'No signal' : 'Send')
+    write(
+      el('#signal span'),
+      r?.turn === null ? 'Min ' + g.best.toFixed(1) + ' m' : g.searching ? 'Search' : 'Beacon',
+    )
+  }
+}

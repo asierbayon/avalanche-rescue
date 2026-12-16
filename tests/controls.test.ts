@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Rescue, type Command } from '../src/sim/rescue.ts'
+import { perform, prompt } from '../src/ui/prompts.ts'
+
+const make = (seed = 99) => {
+  const g = new Rescue({ guided: true, rate: 5 }, seed)
+  g.startSearch()
+  return g
+}
+const action = (g: Rescue, expected: Command) => {
+  const p = prompt(g)
+  assert.ok(p)
+  assert.equal(p[0], expected)
+  perform(g, p[0])
+  g.tick(g.task?.duration ?? 0.1)
+}
+
+test('the primary action offers safety, a call and search without starting them', () => {
+  const g = make()
+  assert.equal(g.checked, false)
+  action(g, 'assess')
+  assert.equal(g.called, false)
+  action(g, 'call')
+  assert.equal(g.searching, false)
+  action(g, 'beacon')
+  assert.equal(prompt(g), null)
+})
+
+test('the pack marker turns your view but never teleports gear or the player', () => {
+  const g = make()
+  perform(g, 'pack')
+  perform(g, 'beacon')
+  g.tick(13, { forward: 1, right: 0, fast: false })
+  perform(g, 'takeProbe')
+  assert.ok(g.missingGear)
+  const location = { ...g.player }
+  assert.ok(g.packDistance > 40)
+  action(g, 'pack')
+  assert.deepEqual(g.player, location)
+  assert.ok(g.packDistance > 40)
+  assert.equal(prompt(g), null)
+  while (g.packDistance > 2 && g.phase !== 'result') g.tick(0.125, { forward: 1, right: 0, fast: false })
+  action(g, 'pack')
+  assert.equal(g.pack, null)
+  assert.equal(g.missingGear, false)
+  assert.equal(g.searching, true)
+})
+
+// Use only the transceiver readings to approach the burial, bracket the
+// minimum in two axes and probe from there. No hidden target coordinates.
+test('beacon readings and visible prompts suffice to complete different burials', () => {
+  for (let i = 0; i < 36; i++) {
+    const g = make(347753 * i)
+    action(g, 'assess')
+    action(g, 'call')
+    action(g, 'beacon')
+    const step = (forward: number, right = 0, dt = 0.1) => g.tick(dt, { forward, right, fast: false })
+    for (let j = 0; j < 400 && g.reading?.turn !== null; j++) {
+      if (g.reading) g.yaw += g.reading.turn!
+      step(1)
+    }
+    assert.equal(g.reading?.turn, null)
+    for (const axis of [
+      [1, 0],
+      [0, 1],
+    ]) {
+      const [f, r] = axis
+      // Walk a line and return halfway across the band of equal lowest values.
+      const trace = []
+      for (let j = 0; j < 65; j++) {
+        trace.push(g.reading!.distance)
+        step(f, r)
+        if (trace.at(-1)! > Math.min(...trace) + 0.18) break
+      }
+      const best = Math.min(...trace)
+      const halfway = Math.round((trace.indexOf(best) + trace.lastIndexOf(best)) / 2)
+      for (let j = trace.length; j > halfway; j--) step(-f, -r)
+    }
+    action(g, 'takeProbe')
+    action(g, 'probe')
+    if (!g.strike) {
+      for (let j = 0; j < 5; j++) step(-1)
+      action(g, 'probe')
+    }
+    assert.ok(g.strike)
+    g.yaw = 0
+    for (let j = 0; j < 21; j++) step(1)
+    assert.ok(g.downhill)
+    action(g, 'takeShovel')
+    action(g, 'dig')
+    action(g, 'clear')
+    action(g, 'care')
+    assert.equal(g.phase, 'result')
+    assert.notEqual(g.risk, 'fatal')
+    assert.equal(g.mistakes.size, 0)
+  }
+})

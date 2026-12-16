@@ -1,3 +1,4 @@
+import { contact, digStroke, release } from './sim/dig.ts'
 import { BURIED, RELEASE, SETTLED, clamp, smooth } from './sim/terrain.ts'
 import type { Rescue } from './sim/rescue.ts'
 
@@ -140,13 +141,15 @@ export class Soundscape {
         this.crunch(1250, 0.26, 0.32, 0.17)
       }
     } else if (g.task?.kind === 'dig') {
-      const count = Math.floor(g.task.elapsed / 0.94)
-      if (count !== this.lastScoop) {
-        this.lastScoop = count
-        this.crunch(2600, 0.65, 0.39)
-        this.crunch(450, 0.83, 0.44, 0.105)
-        this.crunch(1390, 0.31, 0.48, 0.59)
+      const { index, phase } = digStroke(g.task)
+      const beat = 2 * index + Number(phase >= contact) + Number(phase >= release)
+      if (beat !== this.lastScoop && phase >= contact) {
+        if (phase < release) {
+          this.crunch(2600, 0.65, 0.39)
+          this.crunch(450, 0.83, 0.44, 0.105)
+        } else this.crunch(1390, 0.31, 0.48)
       }
+      this.lastScoop = beat
     } else this.lastScoop = -1
     for (const e of events) {
       if (e.kind === 'action') {

@@ -6,6 +6,7 @@ import {
   noise,
   randomSequence,
   slideMask,
+  smooth,
   snowHeight,
   type Point,
 } from '../sim/terrain.ts'
@@ -140,16 +141,22 @@ function groundGeometry(lean: boolean) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.computeVertexNormals()
   // Interpolate the exact triangles the GPU draws, including in low-detail mode.
-  function surfaceHeight(x: number, z: number) {
+  function surfaceHeight(x: number, z: number, pit?: T.Vector4) {
     const col = xs.findIndex((v) => v > x) - 1,
       row = zs.findIndex((v) => v > z) - 1
     const u = (x - xs[col]) / (xs[col + 1] - xs[col]),
       v = (z - zs[row]) / (zs[row + 1] - zs[row])
     const i = 3 * (col + row * w) + 1
-    const a = after[i],
-      b = after[i + 3],
-      c = after[i + w * 3],
-      d = after[i + w * 3 + 3]
+    // Match the vertex shader before interpolating, even on the coarser snow mesh.
+    function height(index: number, col: number, row: number) {
+      if (!pit?.w) return after[index]
+      const r = Math.hypot((xs[col] - pit.x) * 0.98, (0.26 - zs[row] - pit.y) * 0.81)
+      return after[index] + (pit.z - after[index]) * smooth(1.66, 0.69, r) * pit.w
+    }
+    const a = height(i, col, row),
+      b = height(i + 3, col + 1, row),
+      c = height(i + w * 3, col, row + 1),
+      d = height(i + w * 3 + 3, col + 1, row + 1)
     return u > v ? a * (1 - u) + b * (u - v) + d * v : a * (1 - v) + c * (v - u) + d * u
   }
   return { geometry, surfaceHeight }
@@ -162,6 +169,7 @@ export function snowField(lean: boolean) {
       ...T.UniformsUtils.clone(T.UniformsLib.lights),
       powder: { value: powderMap() },
       sun: { value: sunlight },
+      blade: { value: new T.Vector3(500, 500, 500) },
       contact: { value: new T.Vector2(500, 500) },
       front: { value: -100 },
       pit: { value: new T.Vector4(0, 0, 0, 0) },
@@ -205,6 +213,7 @@ export function snowField(lean: boolean) {
       #include <shadowmask_pars_fragment>
       uniform sampler2D powder;
       uniform vec2 contact;
+      uniform vec3 blade;
       uniform vec4 pit;
       uniform vec3 sun;
       varying vec3 vNormal;
@@ -232,6 +241,7 @@ export function snowField(lean: boolean) {
         float speckle = smoothstep(.80,.99,fine.b) * pow(max(0., dot(eye, reflect(-sun,n))),6.);
         float broad = drifts.a * .085 + rough.a * .035 + fine.b * .045;
         float occlusion = 1. - detail.b*.134 - debris*(.078 - detail.g*.066);
+        occlusion *= .66 + .34 * smoothstep(.08,.27,distance(point,blade));
         vec2 nearBody = point.xz-pit.xy;
         nearBody.x += .15;
         float ao = length(nearBody*vec2(.8,1.5));

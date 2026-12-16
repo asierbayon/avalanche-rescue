@@ -1,7 +1,8 @@
 import * as T from 'three'
 import type { Rescue } from '../sim/rescue.ts'
 import { TAU, clamp, smooth } from '../sim/terrain.ts'
-import { black, block, metal, oval, rigid, rod, shell } from './models.ts'
+import { Shovel, type DigSurface } from './shovel.ts'
+import { black, block, metal, oval, rigid, rod } from './models.ts'
 
 const rubber = 0x1b242c
 const orange = 0xff5e19
@@ -195,52 +196,6 @@ function probe() {
   return rigid(...parts)
 }
 
-function shovel() {
-  const grip = [
-    rod([0, -0.337, 0], [0, 0.124, 0], 0.017, metal),
-    rod([0, -0.11, 0], [0, 0.084, 0], 0.022, rubber),
-    rod([0, 0.059, 0], [0, 0.071, 0], 0.023, orange),
-    rod([0, 0.13, 0], [0, 0.206, 0.012], 0.025, black),
-    rod([0, 0.181, 0.011], [0, 0.235, 0.023], 0.026, shell),
-  ]
-  for (const s of [-1, 1]) {
-    grip.push(
-      rod([s * 0.052, 0.216, 0.003], [s * 0.052, 0.348, -0.002], 0.005, 0xc33f12, 0.003),
-      rod([s * 0.048, 0.261, 0.001], [s * 0.048, 0.261, 0.009], 0.005, clasp),
-    )
-    grip.push(rod([0, -0.329, 0], [s * 0.066, -0.405, 0], 0.013, black))
-  }
-  grip.push(rod([-0.066, -0.405, 0], [0.066, -0.405, 0], 0.017, black))
-  const group = new T.Group()
-  const pos = [],
-    idx = [],
-    colors = []
-  const widths = [0.064, 0.109, 0.116, 0.116, 0.107, 0.1]
-  const levels = [0.171, 0.22, 0.292, 0.366, 0.395, 0.403]
-  for (let j = 0; j < levels.length; j++) {
-    for (let i = 0; i <= 16; i++) {
-      const t = (i - 8) / 8
-      const ridge = Math.cos(4 * Math.PI * t) * 0.004
-      const index = pos.length / 3
-      pos.push(widths[j] * t, levels[j], -0.021 + (j - 2) ** 2 * 0.003 + t * t * 0.05 + ridge)
-      const c = new T.Color(j === 5 ? metal : j === 4 ? 0xc83b0b : shell)
-      colors.push(c.r, c.g, c.b)
-      if (j && i) idx.push(index - 18, index - 17, index, index - 18, index, index - 1)
-    }
-  }
-  const geometry = new T.BufferGeometry()
-  geometry.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
-  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(idx)
-  geometry.computeVertexNormals()
-  const blade = new T.Mesh(
-    geometry,
-    new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 29 }),
-  )
-  group.add(blade, rigid(...grip))
-  return group
-}
-
 // The view models share the camera's perspective. Mobile scales them down to keep
 // a usable view of the probe point and the snow ahead.
 export class HeldEquipment {
@@ -248,14 +203,14 @@ export class HeldEquipment {
   private unit = handUnit()
   private phone = phone()
   private probe = probe()
-  private shovel = shovel()
+  readonly shovel = new Shovel()
   private hand = gloveAndCuff()
 
   constructor() {
-    this.root.add(this.unit.group, this.probe, this.shovel, this.hand, this.phone)
+    this.root.add(this.unit.group, this.probe, this.shovel.root, this.hand, this.phone)
   }
 
-  update(g: Rescue, camera: T.PerspectiveCamera, motion: boolean) {
+  update(g: Rescue, camera: T.PerspectiveCamera, motion: boolean, cut: DigSurface | null) {
     const t = g.seconds
     const tool = g.task?.kind === 'call' ? 'phone' : g.tool
     this.root.visible = g.phase === 'rescue' && tool !== 'none' && !g.exposed && !g.missingGear
@@ -263,13 +218,19 @@ export class HeldEquipment {
     this.unit.group.visible = tool === 'beacon'
     this.phone.visible = tool === 'phone'
     this.probe.visible = tool === 'probe'
-    this.shovel.visible = tool === 'shovel'
-    this.hand.visible = tool === 'probe' || tool === 'shovel'
+    this.shovel.root.visible = tool === 'shovel'
+    this.hand.visible = tool === 'probe'
     const aspect = camera.aspect
     const narrow = smooth(1.33, 0.48, aspect)
     const moving = clamp(g.moving * 0.52, 0, 1)
     const swing = motion ? Math.sin(g.travelled * 3.8) * moving : 0
     const breath = motion ? Math.cos(t * 2) * 0.004 + swing * 0.009 : 0
+    if (tool === 'shovel') {
+      this.root.position.set(0, 0, 0)
+      this.root.rotation.set(0, 0, 0)
+      this.root.scale.setScalar(1)
+      return this.shovel.update(g, camera, cut, narrow, breath, swing)
+    }
     const w = Math.tan((camera.fov * Math.PI) / 360) * aspect
     const size = 1 - narrow * 0.29
     const reach = clamp(w * 0.51 * 0.612, 0.084, 0.476)
@@ -284,22 +245,6 @@ export class HeldEquipment {
       this.root.position.x *= 1 - stroke * 0.84
       this.root.position.y += 0.07 - stroke * 0.197
       this.root.position.z -= stroke * 0.126
-    }
-    if (tool === 'shovel') {
-      const digging = g.task?.kind === 'dig'
-      const stroke = digging ? g.task!.elapsed / 0.94 : 0
-      const a = stroke * TAU
-      const windup = smooth(0, 0.27, stroke)
-      const plunge = Math.sin(a)
-      this.shovel.rotation.set(
-        -0.44 - 0.29 * windup,
-        0.24 + 0.32 * windup,
-        0.07 + (2.24 + 0.24 * Math.cos(a)) * windup,
-      )
-      this.root.rotation.set(-0.18, -0.15, 0.08)
-      this.root.position.x -= windup * (0.108 + 0.105 * Math.sin(a + 1.2)) * size
-      this.root.position.y += 0.008 + windup * (0.115 - 0.086 * plunge)
-      this.root.position.z -= windup * (0.22 + 0.086 * plunge)
     }
   }
 }

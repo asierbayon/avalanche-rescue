@@ -130,7 +130,7 @@ function marks(n: number, size: number, ink: number, opacity: number) {
   return mesh
 }
 
-function displacedPowder() {
+function clearingPowder() {
   const rand = randomSequence(3261)
   const n = 95
   const geometry = new T.BufferGeometry()
@@ -144,7 +144,7 @@ function displacedPowder() {
   geometry.setAttribute('position', positions)
   const material = new T.PointsMaterial({
     color: 0xe0f1ff,
-    size: 0.023,
+    size: 0.011,
     transparent: true,
     opacity: 0.82,
     depthWrite: false,
@@ -153,14 +153,12 @@ function displacedPowder() {
   cloud.frustumCulled = false
   const update = (g: Rescue) => {
     const job = g.task
-    const clearing = job?.kind === 'clear'
-    cloud.visible = job?.kind === 'dig' || clearing
-    if (!cloud.visible || !job) return
-    const t = job.elapsed % (clearing ? 0.81 : 0.94)
-    const { x, z } = clearing ? g.target : job.point
-    const y = ground(x, z) - g.digging * g.depth + (clearing ? 0.32 - job.elapsed * 0.065 : 0)
-    const force = clearing ? 0.39 : 1
-    material.size = clearing ? 0.011 : 0.023
+    cloud.visible = job?.kind === 'clear'
+    if (job?.kind !== 'clear') return
+    const t = job.elapsed % 0.81
+    const { x, z } = g.target
+    const y = ground(x, z) - g.digging * g.depth + 0.32 - job.elapsed * 0.065
+    const force = 0.39
     const sin = Math.sin(g.yaw),
       cos = Math.cos(g.yaw)
     for (let i = 0; i < n; i++) {
@@ -170,7 +168,7 @@ function displacedPowder() {
       const right = (p.u * 0.39 + a * (1.35 + p.u)) * force
       positions.setXYZ(
         i,
-        x + sin * forward + cos * right + (clearing ? 0.32 : 0),
+        x + sin * forward + cos * right + 0.32,
         y + 0.03 + a * (p.upward * 3.1 + g.digging * 1.55) * force - 4.905 * a * a,
         -z - cos * forward + sin * right,
       )
@@ -191,7 +189,7 @@ export class Field {
   private holeMarks = marks(40, 0.57, 0x426187, 0.64)
   private touches = marks(80, 0.047, 0x071a38, 0.9)
   private patient = patient()
-  private spray = displacedPowder()
+  private spray = clearingPowder()
   private breath = new Powder(12)
   private next = new T.Object3D()
   private height: (x: number, z: number) => number
@@ -252,7 +250,7 @@ export class Field {
     )
     this.pin.visible = !!g.strike && !g.exposed
     if (g.strike) {
-      this.place(this.pin, g.strike, -0.13 - g.digging * g.depth, false)
+      this.place(this.pin, g.strike, -0.13, false)
       // A shallow tilt follows the broad snow surface rather than individual clumps.
       this.pin.quaternion.setFromUnitVectors(up, slopeNormal(g.strike.x, g.strike.z, ground, 1.6))
     }

@@ -3,6 +3,7 @@ import alpineSky from '../assets/alps.webp'
 import trees from '../assets/spruce.webp'
 import rock from '../assets/gneiss.webp'
 import { Field } from './field.ts'
+import { digSurface } from './shovel.ts'
 import { HeldEquipment } from './equipment.ts'
 import { Slide, driftingSnow } from './slide.ts'
 import { Skier } from './skier.ts'
@@ -66,7 +67,8 @@ export class RescueWorld {
     const lean = (this.lean =
       prefs.detail === 'low' || (prefs.detail === 'auto' && isSoftwareRenderer()))
     this.snow = snowField(lean)
-    this.field = new Field(this.snow.surfaceHeight)
+    const pit = this.snow.mesh.material.uniforms.pit.value
+    this.field = new Field((x, z) => this.snow.surfaceHeight(x, z, pit))
     this.slide = new Slide(this.snow.mesh.material.uniforms.powder.value, lean)
     if (lean) {
       this.skier.root.traverse((node) => (node.castShadow = false))
@@ -193,7 +195,7 @@ export class RescueWorld {
     }
   }
 
-  private view(g: Rescue, delta: number) {
+  private view(g: Rescue, delta: number, cutHeight: number) {
     const camera = this.camera
     let yaw = g.yaw,
       pitch = g.pitch,
@@ -221,7 +223,9 @@ export class RescueWorld {
           ground(p.x, p.z + 0.32) +
           ground(p.x, p.z - 0.32)) /
         6
-      const eye = groundY + g.eyeHeight
+      const standing = groundY + g.eyeHeight
+      const eye =
+        moving && g.task?.kind === 'dig' ? clamp(cutHeight + 1.03, groundY + 0.72, standing) : standing
       this.headY =
         Math.abs(eye - this.headY) > 1.5
           ? eye
@@ -301,16 +305,17 @@ export class RescueWorld {
   render(g: Rescue, delta: number) {
     if (this.reuseView(g)) return
     if (!this.settledView) this.frameRate(delta)
-    this.view(g, delta)
-    this.field.update(g)
-    this.held.update(g, this.camera, this.prefs.motion)
     this.snow.mesh.material.uniforms.front.value = slideFront(g.intro)
-    this.snow.mesh.material.uniforms.pit.value.set(
-      g.target.x,
-      -g.target.z,
-      ground(g.target.x, g.target.z) - g.depth - 0.12,
-      g.digging,
-    )
+    const pit = this.snow.mesh.material.uniforms.pit.value
+    pit.set(g.target.x, -g.target.z, ground(g.target.x, g.target.z) - g.depth - 0.12, g.digging)
+    const cut =
+      g.task?.kind === 'dig' ? digSurface(g, (x, z) => this.snow.surfaceHeight(x, z, pit)) : null
+    this.view(g, delta, cut?.y ?? 0)
+    this.field.update(g)
+    this.held.update(g, this.camera, this.prefs.motion, cut)
+    const blade = this.snow.mesh.material.uniforms.blade.value
+    if (cut) this.held.shovel.bladePosition(blade)
+    else blade.setScalar(500)
     this.slide.update(g.intro, g.mirror, g.target, g.digging)
     this.flurries.material.uniforms.time.value = g.seconds
     this.flurries.material.uniforms.density.value = this.renderer.getPixelRatio()

@@ -1,5 +1,6 @@
 import { el, svg, type Icon } from './icons.ts'
-import { formatTime, labels, lessons, type ClockRate, type Options, type Rescue } from '../sim/rescue.ts'
+import { formatTime, lessons, type ClockRate, type Options, type Rescue } from '../sim/rescue.ts'
+import { connectReview, reviewMarkup } from './review.ts'
 
 export type Preferences = Options & {
   sound: boolean
@@ -154,6 +155,7 @@ export class Panels {
   returnToPause = false
   tab = 0
   prefs: Preferences
+  private previous?: { seed: number; burial: number; fatal: boolean; title: string }
   constructor(preferences: Preferences) {
     this.prefs = preferences
     this.dialog.addEventListener('cancel', (event) => {
@@ -298,16 +300,34 @@ export class Panels {
       : injury
         ? 'Léo is breathing, but prolonged oxygen loss may have caused brain injury. The rescue team is on its way.'
         : 'Léo is breathing. Help is on the way. Stay with him, keep him warm and monitor his breathing.'
-    const log = g.log
-      .slice(1)
-      .map(({ id, at }) => `<li><span>${labels[id]}</span><time>${formatTime(at)}</time></li>`)
-      .join('')
+    const last = this.previous
+    let comparison = ''
+    if (last?.seed === g.seed) {
+      const difference = Math.floor(g.burial) - Math.floor(last.burial)
+      comparison = 'Previous attempt · ' + last.title + ' · ' + formatTime(last.burial)
+      if (!last.fatal && !fatal) {
+        comparison +=
+          difference === 0
+            ? '<br>Same burial time.'
+            : '<br>Léo spent <b>' +
+              formatTime(Math.abs(difference)) +
+              (difference < 0 ? ' less' : ' more') +
+              '</b> under snow.'
+      }
+    }
+    this.previous = { seed: g.seed, burial: g.burial, fatal, title }
     const tips = [...g.mistakes].map((id) => `<li>${lessons[id]}</li>`)
-    if (fatal && !g.strike)
+    if (fatal && g.exposed) tips.push('<li>Uncover the face as soon as you reach Léo.</li>')
+    else if (fatal && g.strike)
+      tips.push('<li>After a strike, take the shovel and dig toward the probe from downhill.</li>')
+    else if (fatal)
       tips.push(
         '<li>Follow the decreasing beacon reading. Slow down and search in a cross near the lowest value.</li>',
       )
-    if (fatal && !g.called) tips.push('<li>Alert emergency services early from a safe location.</li>')
+    if (g.recoveryTime > 0)
+      tips.unshift(
+        '<li>From missing gear to pack retrieval <b>' + formatTime(g.recoveryTime) + '</b></li>',
+      )
     if (g.mistakes.has('pack'))
       tips.unshift('<li>Time without your pack <b>' + formatTime(g.separatedTime) + '</b></li>')
     this.render(
@@ -320,15 +340,17 @@ export class Panels {
         <div><time>${formatTime(g.elapsed)}</time>Rescue time</div>
         <div><time>${g.attempts.length}</time>Probes</div>
       </div>
+      ${comparison ? '<p class="comparison">' + comparison + '</p>' : ''}
       ${
         tips.length
           ? '<h3>For next time</h3><ul class="tips">' + tips.join('') + '</ul>'
           : '<p class="clean">' + svg('check') + ' Safe approach, early call and efficient gear use.</p>'
       }
-      ${log ? '<details><summary>Rescue timeline · ' + g.options.rate + '× clock</summary><ul class="timeline">' + log + '</ul></details>' : ''}
+      ${reviewMarkup(g)}
       <p class="note">Simulated outcome. In real life, follow emergency services’ instructions.</p>`,
       `<div class="result-buttons">${actionButton('retry', 'Retry slope', 'restart')}${actionButton('start', 'New rescue', 'play', true)}
       <button class="quiet" data-ui="home">Main menu</button></div>`,
     )
+    connectReview(this.dialog, g)
   }
 }

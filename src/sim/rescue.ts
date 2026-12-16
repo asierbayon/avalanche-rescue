@@ -33,7 +33,19 @@ export type Reading = { distance: number; turn: number | null }
 type Task = { kind: Job; elapsed: number; duration: number; point: Point }
 export type Message = { text: string; kind: EventKind; time: number }
 export type Milestone =
-  'burial' | 'assessment' | 'help' | 'signal' | 'strike' | 'exposed' | 'airway' | 'care'
+  | 'burial'
+  | 'assessment'
+  | 'help'
+  | 'signal'
+  | 'strike'
+  | 'exposed'
+  | 'airway'
+  | 'care'
+  | 'dropped'
+  | 'needed'
+  | 'recovered'
+  | 'digging'
+  | 'firstProbe'
 export type Lesson = 'pack' | 'safety' | 'lateCall' | 'blind' | 'uphill' | 'send' | 'signalLost'
 export const lessons: Record<Lesson, string> = {
   pack: 'You left your pack behind. Keep your shovel and probe with you on the descent.',
@@ -49,7 +61,12 @@ export const labels: Record<Milestone, string> = {
   assessment: 'Scene checked',
   help: 'Rescuers alerted',
   signal: 'First signal',
+  dropped: 'Pack set down',
+  needed: 'Tool missing',
+  recovered: 'Pack retrieved',
+  firstProbe: 'First probe',
   strike: 'Probe strike',
+  digging: 'Started digging',
   exposed: 'Reached partner',
   airway: 'Face uncovered',
   care: 'Breathing checked',
@@ -80,6 +97,8 @@ export class Rescue {
   pack: Point | null = null
   packAt = 0
   separated = 0
+  private neededAt: number | null = null
+  recoveryTime = 0
   inHand: 'shovel' | 'probe' | null = null
   missingGear = false
   checked = false
@@ -96,7 +115,8 @@ export class Rescue {
   hasSignal = false
   task: Task | null = null
   notice: Message | null = null
-  log: { id: Milestone; at: number }[] = []
+  log: { id: Milestone; at: number; pack: Point | null }[] = []
+  trail = [{ x: 0, z: 0, at: 0 }]
   mistakes = new Set<Lesson>()
   events: Message[] = []
   private atEdge = false
@@ -162,7 +182,9 @@ export class Rescue {
   }
 
   private record(id: Milestone) {
-    if (!this.log.some((entry) => entry.id === id)) this.log.push({ id, at: this.elapsed })
+    const repeat = id === 'dropped' || id === 'needed' || id === 'recovered'
+    if (repeat || !this.log.some((entry) => entry.id === id))
+      this.log.push({ id, at: this.elapsed, pack: this.pack })
   }
   private say(text: string, kind: EventKind = 'notice') {
     this.notice = { text, kind, time: this.seconds }
@@ -221,14 +243,19 @@ export class Rescue {
     this.move(dt, motion)
     const reading = this.reading
     if (reading && !this.strike) {
-      this.record('signal')
-      if (!this.hasSignal) this.say('Signal acquired', 'good')
+      if (!this.hasSignal) {
+        this.record('signal')
+        this.say('Signal acquired', 'good')
+      }
       this.hasSignal = true
       this.best = Math.min(this.best, reading.distance)
     } else if (this.hasSignal && this.searching && !this.task && !this.strike) {
       this.hasSignal = false
-      this.mistakes.add('signalLost')
-      this.say('Signal lost · Retrace your steps', 'warning')
+      // Losing the signal while deliberately returning for gear is expected.
+      if (!this.missingGear) {
+        this.mistakes.add('signalLost')
+        this.say('Signal lost · Retrace your steps', 'warning')
+      }
     }
     if (this.pack && this.packDistance > 5 && !this.exposed) this.mistakes.add('pack')
     if (!this.checked && this.player.z > 9 && !this.mistakes.has('safety')) {
@@ -240,8 +267,12 @@ export class Rescue {
 
   private move(dt: number, { forward, right, fast }: Motion) {
     const length = Math.hypot(forward, right)
+    const wasMoving = this.moving > 0
     this.moving = 0
-    if (length < 0.01 || this.task) return
+    if (length < 0.01 || this.task) {
+      if (wasMoving) this.trail.push({ ...this.player, at: this.elapsed - dt * this.options.rate })
+      return
+    }
     const x = forward * Math.sin(this.yaw) + right * Math.cos(this.yaw)
     const z = forward * Math.cos(this.yaw) - right * Math.sin(this.yaw)
     const climb = Math.max(0, -z / length)
@@ -255,6 +286,11 @@ export class Rescue {
     if (edge && !this.atEdge) this.say('Edge of the search area · Turn back')
     this.atEdge = edge
     const moved = distance(this.player, next)
+    // Bracket still intervals so a replay never walks during a call or dig.
+    if (moved && !wasMoving)
+      this.trail.push({ ...this.player, at: this.elapsed - dt * this.options.rate })
+    if (distance(next, this.trail.at(-1)!) > 0.38 || (!moved && wasMoving))
+      this.trail.push({ ...next, at: this.elapsed })
     this.moving = moved / dt
     this.travelled += moved
     this.player = next
@@ -276,10 +312,14 @@ export class Rescue {
           this.pack = inBounds(offset(this.player, this.yaw, 1.05))
           this.inHand = this.tool === 'shovel' || this.tool === 'probe' ? this.tool : null
           this.packAt = this.elapsed
+          this.record('dropped')
           this.say('Pack set down here', 'notice')
         } else if (this.packDistance <= PICKUP_RANGE) {
           this.separated += this.elapsed - this.packAt
+          if (this.neededAt !== null) this.recoveryTime += this.elapsed - this.neededAt
+          this.neededAt = null
           this.pack = null
+          this.record('recovered')
           this.inHand = null
           this.missingGear = false
           this.say('Pack recovered', 'good')
@@ -312,6 +352,10 @@ export class Rescue {
           return
         }
         if (this.pack && this.inHand !== tool) {
+          if (this.neededAt === null && this.packDistance > PICKUP_RANGE) {
+            this.neededAt = this.elapsed
+            this.record('needed')
+          }
           this.missingGear = true
           this.say('Your ' + tool + ' is in the pack', 'warning')
           return
@@ -328,6 +372,7 @@ export class Rescue {
         break
       case 'probe':
         if (this.tool !== 'probe' || this.strike) return
+        this.record('firstProbe')
         this.begin(command, 1.3, this.probePoint)
         break
       case 'dig': {
@@ -337,6 +382,7 @@ export class Rescue {
           return
         }
         if (!this.strike) this.mistakes.add('blind')
+        this.record('digging')
         if (this.canDigTarget()) {
           if (!this.downhill) this.mistakes.add('uphill')
           this.begin(command, this.digDuration() * (1 - this.digging), this.anchor)

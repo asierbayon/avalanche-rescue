@@ -192,3 +192,33 @@ test('the entire burial zone and every dropped pack remain reachable on the slop
     assert.equal(g.pack, null)
   }
 })
+
+test('the review distinguishes time without gear from time to retrieve it and preserves stationary periods', async () => {
+  const { replayPosition } = await import('../src/sim/replay.ts')
+  const g = game()
+  g.command('pack')
+  const place = g.pack
+  g.yaw = 0
+  const step = () => g.tick(0.05, { forward: 1, right: 0, fast: false })
+  for (let i = 0; i < 210; i++) step()
+  const stop = g.player
+  g.command('takeProbe')
+  const needed = g.elapsed
+  g.tick(2)
+  g.command('takeProbe')
+  g.command('pack')
+  for (let i = 0; i < 1200 && g.packDistance > 1.5; i++) step()
+  g.command('pack')
+  assert.equal(g.pack, null)
+  assert.ok(g.recoveryTime > 100 && g.recoveryTime < g.separatedTime)
+  assert.equal(g.recoveryTime, g.elapsed - needed)
+  assert.equal(g.log.filter((e) => e.id === 'needed').length, 1)
+  const mid = replayPosition(g, needed + 6)
+  assert.ok(distance(mid, stop) < 0.001)
+  assert.deepEqual(mid.current.pack, place)
+  assert.equal(mid.current.id, 'needed')
+  const end = replayPosition(g, Infinity)
+  assert.ok(distance(end, g.player) < 0.001)
+  assert.equal(end.current.id, 'recovered')
+  assert.equal(end.current.pack, null)
+})

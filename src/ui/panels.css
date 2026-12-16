@@ -271,3 +271,77 @@ summary {
     font-size: 13px;
   }
 }
+
+#review summary {
+  color: #d9e6f4;
+  font-weight: 600;
+  padding: 8px 0;
+}
+#review summary:focus-visible {
+  outline: 2px solid var(--orange-hi);
+  outline-offset: 4px;
+}
+.review-meta,
+.scrub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: 500 12px var(--mono);
+  color: #c5d4e6;
+}
+.review-meta {
+  padding: 12px 0;
+}
+#review canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #fff3;
+  border-radius: 10px;
+}
+.scrub input {
+  accent-color: var(--orange);
+  flex: 1;
+  cursor: ew-resize;
+  height: 38px;
+  min-width: 0;
+}
+.scrub time:first-child {
+  color: white;
+}
+#review .timeline,
+#review .timeline li {
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+.timeline button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.timeline button[aria-pressed='true'] {
+  background: #31485f;
+  color: white;
+}
+.timeline button:hover {
+  background: #ffffff16;
+}
+#dialog .comparison {
+  background: #ffffff0c;
+  padding: 10px 14px;
+  margin: -5px 0 15px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #dee9f2;
+}
+@media (max-width: 435px) {
+  .review-meta {
+    font-size: 10px;
+    gap: 3px;
+  }
+}

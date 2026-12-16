@@ -94,10 +94,19 @@ test('a full rescue from the ridge to the breathing check, including a break fro
   await dialog.locator('summary').click({ force: true })
   await expect(dialog.locator('.timeline')).toContainText('Probe strike')
   await expect(dialog.locator('.timeline')).toContainText('Breathing checked')
+  await expect(dialog.locator('#review canvas')).toBeVisible()
+  await dialog.getByRole('button', { name: /First signal/ }).click({ force: true })
+  await expect(dialog.getByRole('slider')).toHaveAttribute('aria-valuetext', /First signal/)
   await dialog.getByRole('button', { name: 'Retry slope' }).click({ force: true })
   await press(page, 'Space')
   await expect(page.locator('#interact')).toContainText('Check the slope')
   await expect(page.locator('#slot-takeShovel')).toHaveAttribute('data-state', '')
+  await prepare(page)
+  await page.clock.fastForward(157_000)
+  await reachPartner(page)
+  await expect(dialog).toContainText('Critical rescue')
+  await expect(dialog).toContainText('may have caused brain injury')
+  await expect(dialog.locator('.comparison')).toContainText('13:05 more')
 })
 
 test('leaving the pack on the ridge forces a timed climb to retrieve it', async ({ page }) => {
@@ -123,6 +132,10 @@ test('leaving the pack on the ridge forces a timed climb to retrieve it', async 
   await expect(page.locator('#slot-takeShovel')).toHaveAttribute('data-state', 'active')
   await page.clock.fastForward(300_000)
   await expect(page.getByRole('dialog')).toContainText('Time without your pack')
+  await expect(page.getByRole('dialog')).toContainText('From missing gear to pack retrieval 05:23')
+  await page.locator('#review summary').click({ force: true })
+  await page.getByRole('button', { name: /Tool missing/ }).click({ force: true })
+  await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', /Tool missing/)
 })
 
 test('the clock stops in menus and can reach oxygen loss, injury risk and a fatal outcome', async ({

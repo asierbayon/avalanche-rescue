@@ -45,6 +45,7 @@ test('the pack marker turns your view but never teleports gear or the player', (
   assert.equal(g.pack, null)
   assert.equal(g.missingGear, false)
   assert.equal(g.searching, true)
+  assert.equal(g.mistakes.has('signalLost'), false)
 })
 
 // Use only the transceiver readings to approach the burial, bracket the

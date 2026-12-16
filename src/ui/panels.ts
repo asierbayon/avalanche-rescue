@@ -96,7 +96,7 @@ const guide: [Icon, string, string][][] = [
     [
       'gamepad',
       'Move and turn',
-      'W A S D to move. Shift to hurry. Drag to look or turn with ← → and look up or down with ↑ ↓. On touch screens, use the stick and swipe the view.',
+      'Move with W A S D and hold Shift to hurry. Drag or use the arrow keys to look. On touch screens, swipe to look and drag the stick to move. Pull past its ring to hurry.',
     ],
     [
       'mouse',

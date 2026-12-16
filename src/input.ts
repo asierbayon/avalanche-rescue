@@ -33,6 +33,7 @@ export class Controls {
   private pad?: Touch
   private left = 0
   private forward = 0
+  private hurrying = false
   private getGame: () => Rescue | undefined
   private prefs: Preferences
 
@@ -110,12 +111,19 @@ export class Controls {
     const x = (e.clientX - this.pad.x) / max,
       y = (e.clientY - this.pad.y) / max
     const length = Math.max(1, Math.hypot(x, y))
+    // Leave room at the rim for an ordinary full-speed walk. A little
+    // hysteresis avoids a flicker when a finger rests on the boundary.
+    this.hurrying = length > (this.hurrying ? 1.76 : 2.05)
+    el('#stick').classList.toggle('hurrying', this.hurrying)
     this.left = x / length
     this.forward = -y / length
     el('#stick i').style.transform = 'translate(' + this.left * max + 'px,' + -this.forward * max + 'px)'
   }
   private resetPad() {
+    if (!this.pad) return
     this.pad = undefined
+    this.hurrying = false
+    el('#stick').classList.remove('hurrying')
     this.left = this.forward = 0
     el('#stick i').style.transform = ''
   }
@@ -156,7 +164,7 @@ export class Controls {
     const motion = {
       forward: value('KeyW') - value('KeyS') + this.forward,
       right: value('KeyD') - value('KeyA') + this.left,
-      fast: this.held.has('ShiftLeft') || this.held.has('ShiftRight'),
+      fast: this.hurrying || this.held.has('ShiftLeft') || this.held.has('ShiftRight'),
     }
     const yaw = value('ArrowRight') - value('ArrowLeft')
     const pitch = value('ArrowUp') - value('ArrowDown')

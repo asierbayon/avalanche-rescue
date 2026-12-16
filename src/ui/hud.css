@@ -543,10 +543,26 @@ kbd {
 }
 #stick i {
   position: absolute;
+  align-items: center;
+  justify-content: center;
   inset: 27%;
   background: rgba(12, 33, 53, 0.77);
   border: 2px solid #ffffffce;
   border-radius: 100%;
+}
+#stick svg {
+  display: none;
+}
+#stick.hurrying {
+  border-color: var(--orange-hi);
+  box-shadow: 0 0 0 4px #ff592639;
+}
+#stick.hurrying i {
+  background: var(--orange);
+}
+#stick.hurrying svg {
+  display: block;
+  stroke-width: 2.7;
 }
 @media (hover: hover) {
   .game-options .circle:hover,

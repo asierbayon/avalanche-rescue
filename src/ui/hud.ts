@@ -61,7 +61,7 @@ export class Hud {
         <div id="signal" hidden>
           <i>${svg('up')}</i><strong></strong><span></span>
         </div>
-        <div id="stick" aria-label="Drag to move"><i></i></div>
+        <div id="stick" aria-label="Drag to move, past the ring to hurry"><i>${svg('fast')}</i></div>
         <div class="crosshair"></div>
         <div id="notice" role="status" hidden></div>
         <div id="foot-controls">
@@ -114,7 +114,6 @@ export class Hud {
       write(el('#advice h3'), title)
       write(el('#advice p'), tip)
     }
-    this.markers(g, world)
     this.equipment(g)
     this.actions(g)
     this.reading(g)
@@ -124,6 +123,7 @@ export class Hud {
       notice.dataset.kind = g.notice.kind
       write(notice, g.notice.text)
     }
+    this.markers(g, world)
   }
 
   private opening(g: Rescue, world: RescueWorld) {
@@ -178,7 +178,7 @@ export class Hud {
       const text = 'Pack · ' + g.packDistance.toFixed(g.packDistance < 5 ? 1 : 0) + ' m'
       this.mark('pack-mark', world, g.pack, 0.75, text, 'rucksack', g.missingGear)
     }
-    if (g.pack && g.missingGear) return
+    if (g.pack && (g.missingGear || (!g.strike && g.packDistance <= PICKUP_RANGE))) return
     if (g.sighting && !g.strike && !g.exposed && !g.reading && g.player.z < g.sighting.z - 1.25)
       this.mark('focus', world, g.sighting, 0.1, 'Your mark', 'last', true)
     if (!g.options.guided) return
@@ -211,18 +211,33 @@ export class Hud {
   ) {
     const q = world.project(p, h)
     const marker = el('#' + id)
-    const compact = world.width <= 640 && (world.height > 500 || world.height >= world.width)
-    const minY = p === 'skier' ? 62 : compact ? 218 : 119
-    const maxY = world.height - (p === 'skier' ? 74 : world.height < 520 ? 122 : 185)
+    const x = q.inFront ? q.x : q.x < world.width / 2 ? world.width : 0
+    const y = !q.inFront ? world.height * 0.43 : q.y
+    const center = clamp(x, 65, world.width - 65)
+    // The safe part of the view depends on the camera angle, the phone's
+    // orientation and which tools are active. Reserve space on this line.
+    let minY = 62,
+      maxY = world.height - 74
+    if (p !== 'skier') {
+      const overlaps = (rect: DOMRect) =>
+        rect.width && center + 56 > rect.left && center - 56 < rect.right
+      for (const selector of ['#advice', '#heading', '#signal', '#clock', '.game-options']) {
+        const box = el(selector).getBoundingClientRect()
+        if (overlaps(box)) minY = Math.max(minY, box.bottom + 54)
+      }
+      for (const selector of ['#notice', '#interact', '#work', '#tools', '#stick', '#caption']) {
+        const box = el(selector).getBoundingClientRect()
+        if (overlaps(box)) maxY = Math.min(maxY, box.top - 9)
+      }
+      if (maxY < minY) minY = maxY
+    }
     const off = !q.inFront || q.x < 49 || q.x > world.width - 49 || q.y < minY || q.y > maxY
     if (off && !pin) return
     marker.dataset.type = type
     marker.classList.toggle('edge', off)
-    const x = q.inFront ? q.x : q.x < world.width / 2 ? world.width : 0
-    const y = !q.inFront ? world.height * 0.43 : q.y
     marker.style.transform =
       'translate(' +
-      Math.round(clamp(x, 65, world.width - 65)) +
+      Math.round(center) +
       'px,' +
       Math.round(clamp(y, minY, maxY)) +
       'px) translate(-50%, -100%)'

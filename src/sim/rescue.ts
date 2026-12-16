@@ -2,6 +2,7 @@ import {
   BURIED,
   SETTLED,
   bearing,
+  crown,
   distance,
   ground,
   inBounds,
@@ -53,7 +54,7 @@ export const lessons: Record<Lesson, string> = {
   lateCall: 'You delayed alerting rescue services. Call early from safety when possible.',
   blind: 'You dug before confirming a strike. A probe helps pinpoint the burial and depth.',
   uphill: 'You dug from above or too close. Start downhill to move snow away more easily.',
-  send: 'You turned off search during the search. Keep your transceiver in search mode.',
+  send: 'Your beacon was transmitting during the search. Switch to search before entering the debris.',
   signalLost: 'You moved out of signal range. Watch the readings and retrace your route.',
 }
 export const labels: Record<Milestone, string> = {
@@ -272,7 +273,9 @@ export class Rescue {
       }
     }
     if (this.pack && this.packDistance > 5 && !this.exposed) this.mistakes.add('pack')
-    if (!this.checked && this.player.z > 9 && !this.mistakes.has('safety')) {
+    const onSlide = this.player.z > crown(this.player.x)
+    if (!this.searching && onSlide && !this.strike && !this.exposed) this.mistakes.add('send')
+    if (!this.checked && onSlide && !this.mistakes.has('safety')) {
       this.mistakes.add('safety')
       this.say('You entered unchecked terrain', 'warning')
     }

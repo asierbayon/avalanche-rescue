@@ -240,7 +240,7 @@ export class Panels {
       'settings',
       'Settings',
       `
-      ${toggle('guided', 'Guided mode', p.guided, 'Show tips and search markers')}
+      ${toggle('guided', 'Guided mode', p.guided, 'Suggest steps, tools and search markers')}
       <div class="setting"><span>Rescue clock<small>${running ? 'Set before starting a rescue' : 'Simulated seconds per second'}</small></span>
         ${levels<ClockRate>('rate', [1, 5, 8], p.rate, '×', running)}</div>
       ${toggle('sound', 'Sound', p.sound, 'Wind, avalanche, beacon and tools')}

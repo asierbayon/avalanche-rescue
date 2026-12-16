@@ -140,3 +140,42 @@ test('a missed probe, a strike and an interrupted dig all leave useful next acti
   assert.equal(prompt(g)?.[0], 'clear')
   assert.ok(g.pitch < -0.25)
 })
+
+test('unguided play leaves decisions to the player but keeps work controls accessible', () => {
+  const g = make()
+  g.options.guided = false
+  assert.equal(prompt(g), null)
+  for (const a of ['assess', 'call'] as const) {
+    perform(g, a)
+    assert.equal(prompt(g)?.[2], 'Stop')
+    g.tick(g.task!.duration)
+    assert.equal(prompt(g), null)
+  }
+  g.player = { ...g.target }
+  perform(g, 'beacon')
+  g.tick(0.1)
+  assert.ok(g.reading)
+  assert.equal(prompt(g), null)
+  perform(g, 'takeProbe')
+  action(g, 'probe')
+  assert.ok(g.strike)
+  assert.equal(prompt(g), null)
+  g.player = g.digSpot
+  perform(g, 'takeShovel')
+  action(g, 'dig')
+  action(g, 'clear')
+  action(g, 'care')
+  assert.equal(g.phase, 'result')
+  assert.equal(g.mistakes.size, 0)
+})
+
+test('entering the slide in send mode is visible in the debrief even after switching to search', () => {
+  const g = make()
+  g.tick(4, { forward: 1, right: 0, fast: false })
+  assert.ok(g.mistakes.has('send'))
+  assert.ok(g.mistakes.has('safety'))
+  perform(g, 'beacon')
+  g.tick(9, { forward: 1, right: 0, fast: false })
+  assert.ok(g.reading)
+  assert.ok(g.mistakes.has('send'))
+})

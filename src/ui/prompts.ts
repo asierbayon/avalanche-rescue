@@ -19,6 +19,7 @@ export const workLabels: Record<Job, string> = {
 // The interface can suggest actions or turn the view. It cannot move the player,
 // see where the skier is buried or bypass tool and proximity checks.
 export function prompt(g: Rescue): Prompt | null {
+  if (g.phase !== 'rescue') return null
   if (g.task) return [g.task.kind, 'pause', 'Stop']
   if (g.exposed) {
     if (!g.withinReach) return facingAnchor(g) ? null : ['faceStrike', 'locate', 'Face Léo']
@@ -33,25 +34,24 @@ export function prompt(g: Rescue): Prompt | null {
   }
   if (g.strike) {
     if (!g.withinReach) return facingAnchor(g) ? null : ['faceStrike', 'locate', 'Face probe']
-    if (g.tool !== 'shovel') return ['takeShovel', 'shovel', 'Take shovel']
+    if (g.tool !== 'shovel') return g.options.guided ? ['takeShovel', 'shovel', 'Take shovel'] : null
     return ['dig', 'shovel', g.digging ? 'Keep digging' : 'Start digging']
   }
   if (g.tool === 'probe') return ['probe', 'probe', 'Probe here']
   if (g.tool === 'shovel') return ['dig', 'shovel', 'Dig here']
+  if (!g.options.guided) return null
   if (!g.checked) return ['assess', 'scan', 'Check the slope']
   if (!g.called) return ['call', 'call', 'Call rescue']
   if (!g.searching) return ['beacon', 'beacon', 'Switch to search']
   const signal = g.reading
   if (signal && signal.turn === null) return ['takeProbe', 'probe', 'Take probe']
-  if (g.options.guided) {
-    if (signal?.turn && Math.abs(signal.turn) > 0.55) return ['faceSignal', 'locate', 'Face signal']
-    if (
-      !signal &&
-      g.player.z < g.searchOrigin.z - 1 &&
-      Math.abs(wrap(bearing(g.player, g.searchOrigin) - g.yaw)) > 0.52
-    )
-      return ['faceLast', 'locate', 'Face last sighting']
-  }
+  if (signal?.turn && Math.abs(signal.turn) > 0.55) return ['faceSignal', 'locate', 'Face signal']
+  if (
+    !signal &&
+    g.player.z < g.searchOrigin.z - 1 &&
+    Math.abs(wrap(bearing(g.player, g.searchOrigin) - g.yaw)) > 0.52
+  )
+    return ['faceLast', 'locate', 'Face last sighting']
   return null
 }
 

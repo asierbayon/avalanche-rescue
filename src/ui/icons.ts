@@ -1,0 +1,98 @@
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Backpack,
+  BookOpen,
+  Check,
+  CircleHelp,
+  Compass,
+  Cross,
+  Eye,
+  Footprints,
+  Gamepad2,
+  HeartPulse,
+  Info,
+  ListChecks,
+  MapPin,
+  Maximize,
+  Minimize,
+  MountainSnow,
+  Mouse,
+  Navigation,
+  Pause,
+  Phone,
+  Play,
+  Radio,
+  RotateCcw,
+  ScanEye,
+  Settings,
+  Shovel,
+  Snowflake,
+  TriangleAlert,
+  Volume2,
+  VolumeX,
+  Wind,
+  X,
+  Timer,
+  createElement,
+  type IconNode,
+} from 'lucide'
+
+const icons = {
+  pin: MapPin,
+  peak: MountainSnow,
+  temp: Snowflake,
+  wind: Wind,
+  book: BookOpen,
+  play: Play,
+  sound: Volume2,
+  mute: VolumeX,
+  screen: Maximize,
+  exit: Minimize,
+  settings: Settings,
+  close: X,
+  check: Check,
+  info: Info,
+  help: CircleHelp,
+  pause: Pause,
+  restart: RotateCcw,
+  gamepad: Gamepad2,
+  mouse: Mouse,
+  eye: Eye,
+  care: HeartPulse,
+  steps: Footprints,
+  timer: Timer,
+  shovel: Shovel,
+  pack: Backpack,
+  beacon: Radio,
+  scan: ScanEye,
+  call: Phone,
+  list: ListChecks,
+  arrow: ArrowRight,
+  down: ArrowDown,
+  up: ArrowUp,
+  compass: Compass,
+  locate: Navigation,
+  cross: Cross,
+  alert: TriangleAlert,
+  probe: [['path', { d: 'M3 21 20 4m-4-1 2-2 5 5-2 2zm-3 8 1 1m-4 2 1 1m-4 2 1 1' }]] as IconNode,
+}
+export type Icon = keyof typeof icons
+export function svg(name: Icon) {
+  const icon = createElement(icons[name], {
+    width: 20,
+    height: 20,
+    'stroke-width': name === 'play' ? 1 : 1.9,
+    fill: name === 'play' ? 'currentColor' : 'none',
+    'aria-hidden': 'true',
+  })
+  return icon.outerHTML
+}
+export function injectIcons(parent: ParentNode = document) {
+  parent.querySelectorAll<HTMLElement>('[data-icon]').forEach((node) => {
+    node.innerHTML = svg(node.dataset.icon as Icon)
+  })
+}
+export const el = <T extends HTMLElement = HTMLElement>(selector: string) =>
+  document.querySelector<T>(selector)!

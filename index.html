@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1b2d" />
+    <meta
+      name="description"
+      content="Watch your partner ski the line, then search, probe and dig in a first-person avalanche rescue game set in the Swiss Alps."
+    />
+    <link rel="icon" href="./mark.svg" />
+    <link rel="preload" href="./ridge.webp" as="image" fetchpriority="high" />
+    <title>Avalanche Rescue · Alpine Sim</title>
+  </head>
+  <body>
+    <main>
+      <section id="home" aria-label="Main menu">
+        <div class="poster"></div>
+        <div class="shade"></div>
+        <header class="home-header">
+          <div class="wordmark"><img src="./mark.svg" alt="" />Alpine<span>Sim</span></div>
+          <nav class="icon-row" aria-label="Game options">
+            <button
+              class="circle"
+              data-ui="sound"
+              aria-label="Mute sound"
+              title="Mute sound"
+              data-icon="sound"
+            ></button>
+            <button
+              class="circle"
+              data-ui="settings"
+              aria-label="Settings"
+              title="Settings"
+              data-icon="settings"
+            ></button>
+            <button
+              class="circle"
+              data-ui="screen"
+              aria-label="Full screen"
+              title="Full screen"
+              data-icon="screen"
+            ></button>
+          </nav>
+        </header>
+        <div class="hero">
+          <div class="eyebrow"><span></span>First-person simulation</div>
+          <h1>Avalanche<br /><em>Rescue</em></h1>
+          <p>
+            Your partner drops in first. The slope gives way.<br />Find him and dig him out before it’s
+            too late.
+          </p>
+          <div class="actions">
+            <button class="cta primary" data-ui="start"><i data-icon="play"></i>Start rescue</button>
+            <button class="cta ghost" data-ui="guide"><i data-icon="book"></i>Field guide</button>
+          </div>
+        </div>
+        <footer>
+          <div class="terrain-meta">
+            <span><i data-icon="pin"></i>Val d’Anniviers, CH</span>
+            <span><i data-icon="peak"></i>2,840 m</span>
+            <span><i data-icon="temp"></i>−8°C</span>
+            <span><i data-icon="wind"></i>12 km/h</span>
+          </div>
+          <button class="guide-switch" role="switch" data-ui="guided" aria-checked="true">
+            Guided mode<span class="switch"></span>
+          </button>
+        </footer>
+      </section>
+      <section id="play" hidden aria-label="Rescue simulation">
+        <canvas id="scene" aria-label="First-person 3D view of the avalanche slope"></canvas>
+        <div id="hud"></div>
+      </section>
+      <div id="loader" hidden role="status">
+        <img src="./mark.svg" alt="" /><span>Preparing the slope</span>
+        <div></div>
+      </div>
+      <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+      <noscript>Enable JavaScript to play Avalanche Rescue.</noscript>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

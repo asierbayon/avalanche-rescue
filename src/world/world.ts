@@ -1,0 +1,179 @@
+import * as T from 'three'
+import { Skier } from './skier.ts'
+import { forest, outcrops, sky, snowField, sunlight, worldPoint } from './landscape.ts'
+import {
+  BURIED,
+  RELEASE,
+  SETTLED,
+  clamp,
+  ground,
+  mix,
+  skiLine,
+  slideFront,
+  smooth,
+  type Point,
+} from '../sim/terrain.ts'
+import type { Rescue } from '../sim/rescue.ts'
+import type { Preferences } from '../ui/panels.ts'
+
+const loader = new T.TextureLoader()
+export const loadLandscape = () =>
+  Promise.all(
+    ['alps', 'spruce', 'gneiss'].map((name) =>
+      loader.loadAsync(import.meta.env.BASE_URL + name + '.webp'),
+    ),
+  )
+
+export class RescueWorld {
+  readonly renderer: T.WebGLRenderer
+  scene = new T.Scene()
+  camera = new T.PerspectiveCamera(68, 1, 0.035, 520)
+  skier = new Skier()
+  snow = snowField()
+  sun = new T.DirectionalLight(0xffedcf, 2.18)
+  prefs: Preferences
+  width = 0
+  height = 0
+  scale = 1
+  frameTime = 1 / 60
+  measured = 0
+  private headY = 1.62
+  private lastQuality = ''
+
+  constructor(canvas: HTMLCanvasElement, [panorama, atlas, gneiss]: T.Texture[], prefs: Preferences) {
+    this.prefs = prefs
+    const renderer = (this.renderer = new T.WebGLRenderer({
+      canvas,
+      powerPreference: 'high-performance',
+      antialias: true,
+      alpha: false,
+    }))
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = T.PCFSoftShadowMap
+    renderer.shadowMap.autoUpdate = false
+    renderer.shadowMap.needsUpdate = true
+    this.camera.rotation.order = 'YXZ'
+    this.scene.fog = new T.FogExp2(0x9ebde0, 0.0077)
+    this.scene.background = new T.Color(0x88b0d8)
+
+    this.sun.target.position.set(0, -21, -46)
+    this.sun.position.copy(this.sun.target.position).addScaledVector(sunlight, 115)
+    this.sun.castShadow = true
+    const shadow = this.sun.shadow
+    Object.assign(shadow.camera, { left: -74, right: 74, top: 62, bottom: -62, near: 1, far: 225 })
+    shadow.camera.updateProjectionMatrix()
+    shadow.mapSize.set(2048, 2048)
+    shadow.bias = -0.0003
+    shadow.normalBias = 0.035
+    this.scene.add(this.sun, this.sun.target, new T.HemisphereLight(0xe0eeff, 0xa2c4ec, 1.97))
+    this.scene.add(this.skier.root, sky(panorama), this.snow, forest(atlas), outcrops(gneiss))
+    this.resize()
+  }
+
+  resize() {
+    const w = (this.width = window.innerWidth),
+      h = (this.height = window.innerHeight)
+    this.lastQuality = this.prefs.detail
+    const target =
+      this.prefs.detail === 'high'
+        ? 3200000
+        : this.prefs.detail === 'low'
+          ? 440000
+          : 1800000 * this.scale
+    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(target / (w * h))))
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / h
+    this.camera.fov = w < h ? 79 : 67
+    this.camera.updateProjectionMatrix()
+  }
+
+  private frameRate(delta: number) {
+    if (this.lastQuality !== this.prefs.detail) this.resize()
+    if (this.prefs.detail !== 'auto' || delta <= 0) return
+    this.measured++
+    this.frameTime += (Math.min(0.4, delta) - this.frameTime) * 0.16
+    if (this.measured >= 12) {
+      const scale =
+        this.frameTime > 0.075
+          ? this.scale * 0.42
+          : this.frameTime > 0.039
+            ? this.scale * 0.7
+            : this.frameTime < 0.019
+              ? this.scale * 1.15
+              : this.scale
+      this.measured = 0
+      const next = clamp(scale, 0.14, 1)
+      if (Math.abs(this.scale - next) > 0.01) {
+        this.scale = next
+        this.resize()
+      }
+    }
+  }
+
+  private view(g: Rescue, delta: number) {
+    const camera = this.camera
+    let yaw = g.yaw,
+      pitch = g.pitch,
+      roll = 0
+    const moving = this.prefs.motion
+    if (g.phase === 'descent') {
+      const t = g.intro
+      const skier = skiLine(Math.min(t, BURIED), g.mirror)
+      const fade = smooth(BURIED, SETTLED, t)
+      const follow = Math.atan2(skier.x, skier.z)
+      yaw = follow * mix(camera.aspect < 1 ? 0.82 : 0.45, 1, smooth(0.7, 3, t))
+      pitch = mix(-0.44, -0.405, smooth(1, 3.5, t)) + 0.015 * fade
+      const shake = moving ? smooth(RELEASE, RELEASE + 0.35, t) * (1 - smooth(BURIED, SETTLED, t)) : 0
+      yaw += Math.cos(t * 29) * shake * 0.003
+      pitch += Math.sin(t * 23) * shake * 0.005
+      camera.position.set(0, 1.56 + (moving ? 0.03 * Math.sin(t * 2) : 0), 0)
+      this.headY = 1.56
+    } else {
+      const p = g.player
+      const groundY =
+        (ground(p.x, p.z) * 2 +
+          ground(p.x + 0.32, p.z) +
+          ground(p.x - 0.32, p.z) +
+          ground(p.x, p.z + 0.32) +
+          ground(p.x, p.z - 0.32)) /
+        6
+      const low =
+        (g.reading?.distance ?? 50) < 3.5 ||
+        g.tool === 'probe' ||
+        g.task?.kind === 'care' ||
+        g.task?.kind === 'clear'
+      const eye = groundY + (low ? 1.18 : 1.62)
+      this.headY =
+        Math.abs(eye - this.headY) > 1.5
+          ? eye
+          : mix(this.headY, eye, 1 - Math.exp(-Math.max(0.008, delta) * 12))
+      const amplitude = moving ? Math.min(g.moving * 0.6, 1) : 0
+      const stride = g.travelled * 3.8
+      camera.position.set(p.x, this.headY + amplitude * Math.sin(stride * 2) * 0.024, -p.z)
+      pitch += amplitude * Math.sin(stride) * 0.006
+      roll = amplitude * Math.cos(stride) * 0.009
+    }
+    camera.rotation.set(pitch, -yaw, roll, 'YXZ')
+    camera.updateMatrixWorld()
+  }
+
+  project(point: Point, height: number, before = false) {
+    const proj = worldPoint(point, height, before).project(this.camera)
+    return {
+      x: ((1 + proj.x) * this.width) / 2,
+      y: ((1 - proj.y) * this.height) / 2,
+      inFront: proj.z <= 1 && proj.z >= -1,
+    }
+  }
+
+  render(g: Rescue, delta: number) {
+    this.frameRate(delta)
+    this.view(g, delta)
+    this.snow.material.uniforms.front.value = slideFront(g.intro)
+    this.snow.material.uniforms.pit.value.set(g.target.x, -g.target.z, g.depth, g.digging)
+    const hidden = !this.skier.root.visible
+    this.skier.animate(g.intro, g.mirror)
+    if (!hidden || this.skier.root.visible) this.renderer.shadowMap.needsUpdate = true
+    this.renderer.render(this.scene, this.camera)
+  }
+}

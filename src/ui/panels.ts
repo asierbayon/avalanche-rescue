@@ -1,0 +1,334 @@
+import { el, svg, type Icon } from './icons.ts'
+import { formatTime, labels, lessons, type ClockRate, type Options, type Rescue } from '../sim/rescue.ts'
+
+export type Preferences = Options & {
+  sound: boolean
+  motion: boolean
+  detail: 'auto' | 'low' | 'high'
+  sensitivity: number
+}
+
+export function getPreferences(): Preferences {
+  const prefs: Preferences = {
+    guided: true,
+    rate: 5,
+    sound: true,
+    motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    detail: 'auto',
+    sensitivity: 1,
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem('alpine-sim.settings') || '{}')
+    for (const k of ['guided', 'sound', 'motion'] as const) {
+      if (typeof saved[k] === 'boolean') prefs[k] = saved[k]
+    }
+    if ([1, 5, 8].includes(saved.rate)) prefs.rate = saved.rate
+    if (['low', 'auto', 'high'].includes(saved.detail)) prefs.detail = saved.detail
+    if (typeof saved.sensitivity === 'number' && saved.sensitivity >= 0.4 && saved.sensitivity <= 2) {
+      prefs.sensitivity = saved.sensitivity
+    }
+  } catch {
+    /* Storage can be disabled in private browsing. */
+  }
+  return prefs
+}
+
+export function applyPreferences(prefs: Preferences) {
+  try {
+    localStorage.setItem('alpine-sim.settings', JSON.stringify(prefs))
+  } catch {
+    /* optional */
+  }
+  document
+    .querySelectorAll('[data-ui=guided]')
+    .forEach((button) => button.setAttribute('aria-checked', String(prefs.guided)))
+  const sound = prefs.sound ? 'Mute sound' : 'Enable sound'
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('.circle[data-ui=sound]')) {
+    btn.title = sound
+    btn.setAttribute('aria-label', sound)
+    btn.innerHTML = svg(prefs.sound ? 'sound' : 'mute')
+  }
+  updateScreenButton()
+}
+
+export function updateScreenButton() {
+  const active = !!document.fullscreenElement
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-ui=screen]')) {
+    btn.hidden = !document.fullscreenEnabled
+    btn.title = active ? 'Exit full screen' : 'Full screen'
+    btn.setAttribute('aria-label', btn.title)
+    btn.innerHTML = svg(active ? 'exit' : 'screen')
+  }
+}
+
+type Page = 'guide' | 'settings' | 'pause' | 'result' | 'error' | 'homeConfirm' | 'retryConfirm'
+const tabs = ['Rescue steps', 'Controls', 'Timing']
+const guide: [Icon, string, string][][] = [
+  [
+    [
+      'eye',
+      'Watch the last visible point',
+      'Follow Léo’s line. Stay clear of moving snow. Check for further danger before entering the path.',
+    ],
+    [
+      'call',
+      'Alert rescuers',
+      'Use the simulated call to report your location and one burial. Keep electronics away from a searching beacon.',
+    ],
+    [
+      'beacon',
+      'Search from the last sighting',
+      'Keep your pack on. Switch the beacon to search and move downhill. Follow the arrow as the reading falls.',
+    ],
+    [
+      'probe',
+      'Pinpoint the lowest reading',
+      'Below 3 m, slow down and move in a cross without rotating. Probe in a tight spiral from the minimum. Leave the probe where you feel contact.',
+    ],
+    [
+      'shovel',
+      'Dig toward the probe',
+      'Start downhill, about 1½ times the burial depth away. Move snow away from the hole. Uncover the face and check breathing.',
+    ],
+  ],
+  [
+    [
+      'gamepad',
+      'Move and turn',
+      'W A S D to move. Shift to hurry. Drag to look or turn with ← → and look up or down with ↑ ↓. On touch screens, use the stick and swipe the view.',
+    ],
+    [
+      'mouse',
+      'Interact',
+      'Press E or select the action above your tools. Tap again to stop a timed action. Space skips the opening descent.',
+    ],
+    [
+      'beacon',
+      'Search and dig',
+      '1 selects your beacon and switches it to search. Press 1 again to switch to send. 2 selects the probe and 3 selects the shovel. Use E to work at your position.',
+    ],
+    [
+      'pack',
+      'Manage the pack',
+      '4 sets the pack down or picks it up nearby. Press 4 from a distance to face it. Your beacon stays on you. A tool you had out stays with you too.',
+    ],
+    [
+      'compass',
+      'Orient yourself',
+      'C calls help. X checks the slope. R looks downhill. H opens this guide. Escape pauses the game. All actions are also available on screen.',
+    ],
+  ],
+  [
+    [
+      'timer',
+      'Two clocks',
+      'Burial time starts when Léo disappears. It stops when you uncover his face. Rescue time continues until help is called and you check his breathing. Both pause in menus.',
+    ],
+    [
+      'settings',
+      'Time scale',
+      'At 5×, one second of play advances the rescue by five seconds. Choose 1× or 8× in settings before a run. Tool actions are condensed for play.',
+    ],
+    [
+      'care',
+      'A fictional outcome',
+      'Lack of oxygen can cause brain injury or death. The game varies the time available each run. It cannot predict survival. Airway, trauma and other factors matter.',
+    ],
+    [
+      'alert',
+      'In a real emergency',
+      'Protect yourself, contact local emergency services and follow their instructions. Never use this timer to decide when to stop a rescue.',
+    ],
+  ],
+]
+const toggle = (id: string, label: string, on: boolean, detail = '') =>
+  `<button role="switch" class="setting" aria-checked="${on}" data-ui="${id}">
+  <span>${label}<small>${detail}</small></span><span class="switch"></span></button>`
+
+const actionButton = (id: string, text: string, icon: Icon, primary = false) =>
+  `<button class="cta ${primary ? 'primary' : 'ghost'}" data-ui="${id}">${svg(icon)}${text}</button>`
+
+export class Panels {
+  dialog = el<HTMLDialogElement>('#dialog')
+  page: Page | null = null
+  returnToPause = false
+  tab = 0
+  prefs: Preferences
+  constructor(preferences: Preferences) {
+    this.prefs = preferences
+    this.dialog.addEventListener('cancel', (event) => {
+      event.preventDefault()
+      this.close()
+    })
+    this.dialog.addEventListener('click', (event) => {
+      const box = this.dialog.getBoundingClientRect()
+      if (
+        event.target === this.dialog &&
+        (event.clientX < box.left ||
+          event.clientX > box.right ||
+          event.clientY < box.top ||
+          event.clientY > box.bottom)
+      )
+        this.close()
+    })
+    this.dialog.addEventListener('input', (e) => {
+      const input = e.target as HTMLInputElement
+      if (input.id === 'sensitivity') {
+        preferences.sensitivity = input.valueAsNumber
+        applyPreferences(preferences)
+      }
+    })
+  }
+
+  dismiss() {
+    this.dialog.close()
+    this.page = null
+    this.returnToPause = false
+  }
+  close() {
+    if (this.page === 'result') return
+    if (this.returnToPause) this.pause()
+    else this.dismiss()
+  }
+
+  private render(page: Page, title: string, content: string, extra = '') {
+    if (this.page === 'pause') this.returnToPause = true
+    if (page === 'pause') this.returnToPause = false
+    this.page = page
+    const dialog = this.dialog
+    dialog.className = page
+    dialog.innerHTML = `<div class="panel-head">
+      <h2 id="dialog-title">${title}</h2>
+      ${page === 'result' ? '' : '<button class="circle" data-ui="close" aria-label="Close">' + svg('close') + '</button>'}
+    </div><div class="panel-body">${content}</div>${extra}`
+    if (!dialog.open) dialog.showModal()
+    dialog.scrollTop = 0
+  }
+
+  guide(tab = 0) {
+    this.tab = tab
+    const buttons = tabs
+      .map((label, i) => `<button data-ui="guide${i}" aria-pressed="${i === tab}">${label}</button>`)
+      .join('')
+    const entries = guide[tab]
+      .map(
+        ([icon, title, detail]) => `<li>${svg(icon)}<div><h3>${title}</h3><p>${detail}</p></div></li>`,
+      )
+      .join('')
+    this.render(
+      'guide',
+      'Field guide',
+      `<nav class="segmented">${buttons}</nav>
+      <ol>${entries}</ol>`,
+      `<p class="disclaimer">${svg('info')}A game for practice. Take a certified avalanche rescue course before travelling in avalanche terrain.</p>`,
+    )
+  }
+
+  settings(running: boolean, focus?: string) {
+    const p = this.prefs
+    const levels = <T extends string | number>(
+      name: string,
+      values: T[],
+      value: T,
+      after = '',
+      locked = false,
+    ) =>
+      `<span class="segmented">${values.map((v) => `<button data-ui="${name}-${v}" aria-pressed="${value === v}" ${locked ? 'disabled' : ''}>${v}${after}</button>`).join('')}</span>`
+    this.render(
+      'settings',
+      'Settings',
+      `
+      ${toggle('guided', 'Guided mode', p.guided, 'Show tips and search markers')}
+      <div class="setting"><span>Rescue clock<small>${running ? 'Set before starting a rescue' : 'Simulated seconds per second'}</small></span>
+        ${levels<ClockRate>('rate', [1, 5, 8], p.rate, '×', running)}</div>
+      ${toggle('sound', 'Sound', p.sound, 'Wind, avalanche, beacon and tools')}
+      ${toggle('motion', 'Camera motion', p.motion, 'Head movement and impact shake')}
+      <label for="sensitivity" class="setting">Look sensitivity
+        <input id="sensitivity" type="range" min="0.4" max="2" step="0.1" value="${p.sensitivity}" /></label>
+      <div class="setting">Graphics ${levels('detail', ['low', 'auto', 'high'], p.detail)}</div>
+      ${actionButton('close', 'Done', 'check', true)}`,
+    )
+    if (focus)
+      this.dialog
+        .querySelector<HTMLButtonElement>(`[data-ui="${focus}"]`)
+        ?.focus({ preventScroll: true })
+  }
+
+  pause() {
+    this.render(
+      'pause',
+      'Paused',
+      `<div class="stack">
+      ${actionButton('close', 'Resume', 'play', true)}
+      ${actionButton('guide', 'Field guide', 'book')}
+      ${actionButton('settings', 'Settings', 'settings')}
+      ${actionButton('retryConfirm', 'Restart rescue', 'restart')}
+      <button class="quiet" data-ui="homeConfirm">Main menu</button>
+      </div>`,
+    )
+  }
+
+  confirm(retry: boolean) {
+    this.render(
+      retry ? 'retryConfirm' : 'homeConfirm',
+      retry ? 'Restart rescue?' : 'End rescue?',
+      `<p>You’ll lose progress on this attempt.</p><div class="actions">${actionButton('close', 'Cancel', 'close')}
+        ${actionButton(retry ? 'retry' : 'home', retry ? 'Restart' : 'Main menu', retry ? 'restart' : 'arrow', true)}</div>`,
+    )
+  }
+
+  error(webgl: boolean) {
+    this.render(
+      'error',
+      'Unable to start',
+      `<p>${
+        webgl
+          ? 'This game needs WebGL 2. Enable hardware acceleration or open it in a browser with WebGL 2 support.'
+          : 'The slope could not load. Check the connection and try again.'
+      }</p><div class="actions">${actionButton('close', 'Back to menu', 'arrow', true)}</div>`,
+    )
+  }
+
+  result(g: Rescue) {
+    const fatal = g.risk === 'fatal'
+    const injury = g.risk === 'critical'
+    const title = fatal ? 'Rescue too late' : injury ? 'Critical rescue' : 'Partner rescued'
+    const message = fatal
+      ? 'Léo died from oxygen loss in this scenario. Real rescue decisions must never be based on a clock.'
+      : injury
+        ? 'Léo is breathing, but prolonged oxygen loss may have caused brain injury. The rescue team is on its way.'
+        : 'Léo is breathing. Help is on the way. Stay with him, keep him warm and monitor his breathing.'
+    const log = g.log
+      .slice(1)
+      .map(({ id, at }) => `<li><span>${labels[id]}</span><time>${formatTime(at)}</time></li>`)
+      .join('')
+    const tips = [...g.mistakes].map((id) => `<li>${lessons[id]}</li>`)
+    if (fatal && !g.strike)
+      tips.push(
+        '<li>Follow the decreasing beacon reading. Slow down and search in a cross near the lowest value.</li>',
+      )
+    if (fatal && !g.called) tips.push('<li>Alert emergency services early from a safe location.</li>')
+    if (g.mistakes.has('pack'))
+      tips.unshift('<li>Time without your pack <b>' + formatTime(g.separatedTime) + '</b></li>')
+    this.render(
+      'result',
+      title,
+      `
+      <p class="outcome">${message}</p>
+      <div class="stats">
+        <div><time>${formatTime(g.burial)}</time>Buried</div>
+        <div><time>${formatTime(g.elapsed)}</time>Rescue time</div>
+        <div><time>${g.attempts.length}</time>Probes</div>
+      </div>
+      ${
+        tips.length
+          ? '<h3>For next time</h3><ul class="tips">' + tips.join('') + '</ul>'
+          : '<p class="clean">' + svg('check') + ' Safe approach, early call and efficient gear use.</p>'
+      }
+      ${log ? '<details><summary>Rescue timeline · ' + g.options.rate + '× clock</summary><ul class="timeline">' + log + '</ul></details>' : ''}
+      <p class="note">Simulated outcome. In real life, follow emergency services’ instructions.</p>`,
+      `<div class="result-buttons">${actionButton('retry', 'Retry slope', 'restart')}${actionButton('start', 'New rescue', 'play', true)}
+      <button class="quiet" data-ui="home">Main menu</button></div>`,
+    )
+  }
+}

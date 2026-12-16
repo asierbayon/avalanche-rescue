@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { Footprints } from './footprints.ts'
 import type { Rescue } from '../sim/rescue.ts'
 import { ground, mix, noise, randomSequence, smooth, type Point } from '../sim/terrain.ts'
 import { slopeNormal, up } from './landscape.ts'
@@ -177,6 +178,7 @@ function displacedPowder() {
 
 export class Field {
   root = new T.Group()
+  private prints: Footprints
   private pack = backpack(true)
   private packOcclusion = surfacePatch(0.46, 0x18334c, 0.62)
   private pin = plantedProbe()
@@ -191,7 +193,9 @@ export class Field {
 
   constructor(height: (x: number, z: number) => number) {
     this.height = height
+    this.prints = new Footprints(height)
     this.root.add(
+      this.prints.mesh,
       this.pack,
       this.packOcclusion,
       this.pin,
@@ -227,6 +231,7 @@ export class Field {
       this.holeMarks.count = this.touches.count = 0
       return
     }
+    this.prints.update(g)
     this.pack.visible = this.packOcclusion.visible = !!g.pack
     if (g.pack) {
       this.place(this.pack, g.pack, 0.26, false)

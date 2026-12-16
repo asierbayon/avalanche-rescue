@@ -116,7 +116,7 @@ export class Rescue {
   task: Task | null = null
   notice: Message | null = null
   log: { id: Milestone; at: number; pack: Point | null }[] = []
-  trail = [{ x: 0, z: 0, at: 0 }]
+  trail = [{ x: 0, z: 0, at: 0, yaw: 0 }]
   mistakes = new Set<Lesson>()
   events: Message[] = []
   private atEdge = false
@@ -270,7 +270,8 @@ export class Rescue {
     const wasMoving = this.moving > 0
     this.moving = 0
     if (length < 0.01 || this.task) {
-      if (wasMoving) this.trail.push({ ...this.player, at: this.elapsed - dt * this.options.rate })
+      if (wasMoving)
+        this.trail.push({ ...this.player, yaw: this.yaw, at: this.elapsed - dt * this.options.rate })
       return
     }
     const x = forward * Math.sin(this.yaw) + right * Math.cos(this.yaw)
@@ -288,9 +289,9 @@ export class Rescue {
     const moved = distance(this.player, next)
     // Bracket still intervals so a replay never walks during a call or dig.
     if (moved && !wasMoving)
-      this.trail.push({ ...this.player, at: this.elapsed - dt * this.options.rate })
+      this.trail.push({ ...this.player, yaw: this.yaw, at: this.elapsed - dt * this.options.rate })
     if (distance(next, this.trail.at(-1)!) > 0.38 || (!moved && wasMoving))
-      this.trail.push({ ...next, at: this.elapsed })
+      this.trail.push({ ...next, yaw: this.yaw, at: this.elapsed })
     this.moving = moved / dt
     this.travelled += moved
     this.player = next

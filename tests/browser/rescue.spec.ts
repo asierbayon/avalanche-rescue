@@ -1,9 +1,10 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 
 // Play the production bundle through its normal controls. A repeatable draw
 // from the browser's RNG gives every run the same line and burial.
 const errors: string[] = []
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, offline }) => {
   errors.length = 0
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (event) => {
@@ -22,10 +23,40 @@ test.beforeEach(async ({ page }) => {
   const time = Date.UTC(2026, 0, 16, 12)
   await page.clock.install({ time })
   await page.clock.pauseAt(time + 1000)
-  await page.goto('/')
+  if (offline) {
+    // Test the exact HTML in an empty document so there is no web root to
+    // resolve stray URLs against. The browser context is offline throughout.
+    await page.goto('about:blank')
+    page.on('request', (request) => {
+      if (!request.url().startsWith('data:')) errors.push('Unexpected resource ' + request.url())
+    })
+    await page.setContent(await readFile('dist/avalanche-rescue.html', 'utf8'))
+  } else await page.goto('/')
   await expect(page.getByRole('heading', { name: /Avalanche Rescue/i })).toBeVisible()
 })
 test.afterEach(() => expect(errors).toEqual([]))
+
+test.describe('portable HTML', () => {
+  test.use({ offline: true })
+  test('the descent and full rescue work from a single file with no network', async ({ page }) => {
+    await page.getByRole('button', { name: 'Start rescue' }).click({ force: true })
+    await expect(page.locator('#scene')).toBeVisible({ timeout: 15000 })
+    await expect(page.locator('#focus')).toContainText('Léo')
+    await expect(page.locator('#clock')).toBeHidden()
+    for (let i = 0; i < 24; i++) await page.clock.fastForward(200)
+    await expect(page.locator('#caption')).toContainText('Avalanche!')
+    await expect(page.locator('#clock')).toBeHidden()
+    for (let i = 0; i < 15; i++) await page.clock.fastForward(200)
+    await expect(page.locator('#caption')).toContainText('gone under')
+    await expect(page.locator('#focus')).toContainText('Last seen')
+    await expect(page.locator('#clock')).toBeVisible()
+    for (let i = 0; i < 19; i++) await page.clock.fastForward(200)
+    await expect(page.locator('#skip')).toBeHidden()
+    await prepare(page)
+    await reachPartner(page)
+    await expect(page.getByRole('dialog')).toContainText('Partner rescued')
+  })
+})
 
 async function press(page: Page, key: string, ms = 50) {
   await page.keyboard.press(key)

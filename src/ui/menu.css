@@ -116,7 +116,7 @@ p {
   padding: var(--pad-top) var(--pad-right) var(--pad-bottom) var(--pad-left);
 }
 .poster {
-  background: #132a43 url('/ridge.webp') 70% center / cover no-repeat;
+  background: #132a43 url('../assets/ridge.webp') 70% center / cover no-repeat;
   z-index: -2;
 }
 .shade {

@@ -1,4 +1,7 @@
 import * as T from 'three'
+import alpineSky from '../assets/alps.webp'
+import trees from '../assets/spruce.webp'
+import rock from '../assets/gneiss.webp'
 import { Field } from './field.ts'
 import { HeldEquipment } from './equipment.ts'
 import { Slide, driftingSnow } from './slide.ts'
@@ -21,11 +24,7 @@ import type { Preferences } from '../ui/panels.ts'
 
 const loader = new T.TextureLoader()
 export const loadLandscape = () =>
-  Promise.all(
-    ['alps', 'spruce', 'gneiss'].map((name) =>
-      loader.loadAsync(import.meta.env.BASE_URL + name + '.webp'),
-    ),
-  )
+  Promise.all([alpineSky, trees, rock].map((url) => loader.loadAsync(url)))
 
 // On software WebGL, spend the available frame time on movement and input.
 function isSoftwareRenderer() {

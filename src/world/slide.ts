@@ -235,6 +235,7 @@ export class Slide {
   private skiTracks = [tracks(-1), tracks(1)]
   private transform = new T.Object3D()
   private settled = false
+  private hasPit = false
 
   constructor(
     powder: T.Texture,
@@ -262,8 +263,9 @@ export class Slide {
     this.vapour.finish()
     this.plates.visible = t >= RELEASE
     if (t < SETTLED) this.settled = false
-    if (t < RELEASE || (this.settled && !dug)) return
+    if (t < RELEASE || (this.settled && this.hasPit === !!dug)) return
     this.settled = t >= SETTLED
+    this.hasPit = !!dug
     let count = 0
     const obj = this.transform
     for (let i = 0; i < snowChunks.length; i += this.lean ? 2 : 1) {

@@ -57,6 +57,10 @@ export class RescueWorld {
   measured = 0
   private headY = 1.62
   private lastQuality = ''
+  private settledView = false
+  private lastPose = ''
+  private stillSince = 0
+  private dirty = true
 
   constructor(canvas: HTMLCanvasElement, [panorama, atlas, gneiss]: T.Texture[], prefs: Preferences) {
     this.prefs = prefs
@@ -112,17 +116,59 @@ export class RescueWorld {
     const w = (this.width = window.innerWidth),
       h = (this.height = window.innerHeight)
     this.lastQuality = this.prefs.detail
+    this.dirty = true
     const target =
       this.prefs.detail === 'high'
         ? 3200000
         : this.prefs.detail === 'low'
           ? 188000
-          : 1800000 * this.scale
+          : this.settledView
+            ? 1080000
+            : 1800000 * this.scale
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(target / (w * h))))
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.fov = w < h ? 79 : 67
     this.camera.updateProjectionMatrix()
+  }
+
+  // On slow GPUs a still frame can be both sharper and cheaper. Keep the HUD,
+  // clocks and audio live. Any view, gear or terrain change wakes the renderer.
+  private reuseView(g: Rescue) {
+    const canRest =
+      this.prefs.detail === 'auto' &&
+      this.scale < 0.5 &&
+      g.phase === 'rescue' &&
+      !g.task &&
+      !g.moving &&
+      !g.airway
+    const pose = canRest
+      ? [
+          g.player.x,
+          g.player.z,
+          g.yaw,
+          g.pitch,
+          g.tool,
+          g.searching,
+          g.pack?.x,
+          g.pack?.z,
+          g.missingGear,
+          g.attempts.length,
+          g.holes.length,
+          g.digging,
+          this.prefs.motion,
+        ].join('/')
+      : ''
+    if (pose !== this.lastPose) {
+      this.stillSince = g.seconds
+      this.lastPose = pose
+    }
+    const sharp = canRest && g.seconds - this.stillSince > 0.42
+    if (this.settledView !== sharp) {
+      this.settledView = sharp
+      this.resize()
+    }
+    return sharp && !this.dirty
   }
 
   private frameRate(delta: number) {
@@ -209,7 +255,8 @@ export class RescueWorld {
   }
 
   render(g: Rescue, delta: number) {
-    this.frameRate(delta)
+    if (this.reuseView(g)) return
+    if (!this.settledView) this.frameRate(delta)
     this.view(g, delta)
     this.field.update(g)
     this.held.update(g, this.camera, this.prefs.motion)
@@ -233,5 +280,6 @@ export class RescueWorld {
       )
     } else if (!hidden || this.skier.root.visible) this.renderer.shadowMap.needsUpdate = true
     this.renderer.render(this.scene, this.camera)
+    this.dirty = false
   }
 }

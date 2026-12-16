@@ -8,7 +8,6 @@ import {
   inBounds,
   offset,
   randomSequence,
-  skiLine,
   spaceDistance,
   wrap,
   type Point,
@@ -79,14 +78,11 @@ export const formatTime = (seconds: number) => {
 
 export class Rescue {
   readonly target: Point
-  readonly lastSeen: Point
   readonly mirror: number
   readonly depth: number
   readonly limit: number
   phase: Phase = 'descent'
   intro = 0
-  sighting: Point | null = null
-  missedMark = false
   seconds = 0
   burial = 0
   elapsed = 0
@@ -132,7 +128,6 @@ export class Rescue {
     this.seed = seed
     const random = randomSequence(seed)
     this.mirror = random() < 0.5 ? -1 : 1
-    this.lastSeen = skiLine(BURIED, this.mirror)
     this.target = { x: this.mirror * (random() * 19 - 7), z: 63 + random() * 17 }
     this.depth = Math.round(8 + random() * 6) / 10
     // A fictional scenario budget, never an estimate of real survival.
@@ -195,24 +190,12 @@ export class Rescue {
     this.events.push(this.notice)
   }
 
-  get canMark() {
-    return this.phase === 'descent' && this.intro >= BURIED
-  }
-  get searchOrigin() {
-    return this.sighting ?? this.lastSeen
-  }
-  markSighting(point: Point | null) {
-    if (!this.canMark) return
-    this.missedMark = !point || distance(inBounds(point), point) > 0.05
-    if (point && !this.missedMark) this.sighting = point
-  }
-
   startSearch() {
     if (this.phase !== 'descent') return
     this.intro = SETTLED
     this.phase = 'rescue'
     this.elapsed = this.burial = SETTLED - BURIED
-    this.yaw = bearing(this.player, this.searchOrigin)
+    this.yaw = 0
     this.pitch = -0.39
   }
 

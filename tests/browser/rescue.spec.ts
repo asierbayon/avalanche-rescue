@@ -50,14 +50,15 @@ test.describe('portable HTML', () => {
     await expect(page.locator('#caption')).toContainText('gone under')
     await page.mouse.click(640, 455)
     await page.clock.fastForward(50)
-    await expect(page.locator('#focus')).toContainText('Your mark')
+    await expect(page.locator('#focus')).toBeHidden()
     await expect(page.locator('#clock')).toBeVisible()
-    for (let i = 0; i < 19; i++) await page.clock.fastForward(200)
+    for (let i = 0; i < 12; i++) await page.clock.fastForward(200)
+    await expect(page.locator('#focus')).toBeHidden()
+    for (let i = 0; i < 7; i++) await page.clock.fastForward(200)
     await expect(page.locator('#skip')).toBeHidden()
     await prepare(page)
     await reachPartner(page)
     await expect(page.getByRole('dialog')).toContainText('Partner rescued')
-    await expect(page.locator('#review')).toContainText(/Your mark was [0-4]\.\d m/)
   })
 })
 
@@ -85,7 +86,7 @@ async function prepare(page: Page) {
   await expect(page.locator('#slot-call')).toBeDisabled()
   await press(page, 'e')
   await expect(page.locator('#signal')).toContainText('No signal')
-  await press(page, 'r')
+  await expect(page.locator('#focus')).toBeHidden()
 }
 async function reachPartner(page: Page, travel = 15000) {
   const action = page.locator('#interact')

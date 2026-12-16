@@ -207,7 +207,7 @@ export class RescueWorld {
       const skier = skiLine(Math.min(t, BURIED), g.mirror)
       const fade = smooth(BURIED, SETTLED, t)
       const follow = Math.atan2(skier.x, skier.z)
-      yaw = follow * mix(camera.aspect < 1 ? 0.82 : 0.45, 1, smooth(0.7, 3, t))
+      yaw = follow * mix(camera.aspect < 1 ? 0.82 : 0.45, 1, smooth(0.7, 3, t)) * (1 - fade)
       pitch = mix(-0.44, -0.405, smooth(1, 3.5, t)) + 0.015 * fade
       const shake = moving ? smooth(RELEASE, RELEASE + 0.35, t) * (1 - smooth(BURIED, SETTLED, t)) : 0
       yaw += Math.cos(t * 29) * shake * 0.003
@@ -280,26 +280,6 @@ export class RescueWorld {
       y: ((1 - proj.y) * this.height) / 2,
       inFront: proj.z <= 1 && proj.z >= -1,
     }
-  }
-
-  // Intersect the player's view ray with the snow, never a passing cloud
-  // of powder. A sky or cliff tap cannot set a marker outside the slide.
-  snowAt(clientX: number, clientY: number) {
-    const origin = this.camera.position
-    const ray = new T.Vector3((2 * clientX) / this.width - 1, 1 - (2 * clientY) / this.height, 0.5)
-      .unproject(this.camera)
-      .sub(origin)
-      .normalize()
-    if (ray.z >= -0.1) return null
-    for (let z = 1; z <= 98; z += 0.1) {
-      const d = -(z + origin.z) / ray.z
-      const x = origin.x + d * ray.x
-      if (Math.abs(x) > 24) return null
-      if (origin.y + d * ray.y <= this.snow.surfaceHeight(x, z)) {
-        return z > 4 ? { x, z } : null
-      }
-    }
-    return null
   }
 
   render(g: Rescue, delta: number) {

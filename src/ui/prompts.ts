@@ -2,7 +2,7 @@ import { PICKUP_RANGE, type Command, type Job, type Rescue } from '../sim/rescue
 import { bearing, distance, wrap } from '../sim/terrain.ts'
 import type { Icon } from './icons.ts'
 
-export type Action = Command | 'faceSignal' | 'faceStrike' | 'faceLast' | 'downhill'
+export type Action = Command | 'faceSignal' | 'faceStrike' | 'downhill'
 type Prompt = [action: Action, icon: Icon, text: string]
 
 const facingAnchor = (g: Rescue) => Math.abs(wrap(bearing(g.player, g.anchor) - g.yaw)) < 0.23
@@ -46,12 +46,6 @@ export function prompt(g: Rescue): Prompt | null {
   const signal = g.reading
   if (signal && signal.turn === null) return ['takeProbe', 'probe', 'Take probe']
   if (signal?.turn && Math.abs(signal.turn) > 0.55) return ['faceSignal', 'locate', 'Face signal']
-  if (
-    !signal &&
-    g.player.z < g.searchOrigin.z - 1 &&
-    Math.abs(wrap(bearing(g.player, g.searchOrigin) - g.yaw)) > 0.52
-  )
-    return ['faceLast', 'locate', 'Face last sighting']
   return null
 }
 
@@ -89,9 +83,7 @@ export function guidance(g: Rescue): Guidance {
   if (!g.reading) {
     if (g.task?.kind === 'call')
       return ['Calling rescue', 'Sending your location and reporting one burial.']
-    return g.player.z < g.searchOrigin.z
-      ? ['Pick up a signal', 'Move downhill toward the last place you saw Léo.']
-      : ['Search the debris', 'Sweep across the slide path below the last sighting.']
+    return ['Pick up a signal', 'Sweep across the debris as you move downhill.']
   }
   if (g.tool === 'shovel') return ['Confirm with the probe', 'Pinpoint Léo before digging.']
   if (g.reading.turn !== null) {
@@ -116,9 +108,6 @@ export function perform(g: Rescue, action: Action) {
     case 'faceSignal':
       if (g.reading?.turn) g.yaw = wrap(g.yaw + g.reading.turn)
       g.pitch = -0.31
-      break
-    case 'faceLast':
-      g.face(g.searchOrigin)
       break
     case 'faceStrike':
       if (g.exposed) g.face(g.target, 0.16 - g.depth)

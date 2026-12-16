@@ -2,7 +2,16 @@ import * as T from 'three'
 import { Footprints } from './footprints.ts'
 import { Powder } from './powder.ts'
 import type { Rescue } from '../sim/rescue.ts'
-import { ground, mix, noise, randomSequence, smooth, type Point } from '../sim/terrain.ts'
+import {
+  BURIED,
+  ground,
+  mix,
+  noise,
+  randomSequence,
+  skiLine,
+  smooth,
+  type Point,
+} from '../sim/terrain.ts'
 import { slopeNormal, up } from './landscape.ts'
 import { backpack, black, block, glove, helmet, navy, oval, rigid, rod, shell, ski } from './models.ts'
 import { jacket, plantedProbe } from './skier.ts'
@@ -244,7 +253,7 @@ export class Field {
     }
     this.place(
       this.clue,
-      { x: mix(g.lastSeen.x, g.target.x, 0.49) + g.mirror * 2.1, z: g.target.z - 10.6 },
+      { x: mix(skiLine(BURIED, g.mirror).x, g.target.x, 0.49) + g.mirror * 2.1, z: g.target.z - 10.6 },
       -0.15,
       false,
     )

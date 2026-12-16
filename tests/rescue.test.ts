@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Rescue, formatTime, type Command } from '../src/sim/rescue.ts'
-import { BURIED, SETTLED, distance, slideFront, slideMask } from '../src/sim/terrain.ts'
+import { BURIED, SETTLED, distance, skiLine, slideFront, slideMask } from '../src/sim/terrain.ts'
 
 function game(seed = 934) {
   const g = new Rescue({ guided: true, rate: 5 }, seed)
@@ -24,9 +24,10 @@ function strike(g: Rescue) {
 test('the slide catches the skier, then the debris covers every possible burial', () => {
   for (let i = 0; i < 500; i++) {
     const g = game(i * 9991)
-    assert.ok(Math.abs(slideFront(BURIED) - g.lastSeen.z) < 2)
+    const skier = skiLine(BURIED, g.mirror)
+    assert.ok(Math.abs(slideFront(BURIED) - skier.z) < 2)
     assert.ok(slideMask(g.target.x, g.target.z) > 0.8)
-    assert.ok(g.target.z > g.lastSeen.z)
+    assert.ok(g.target.z > skier.z)
     assert.ok(g.limit >= 22 * 60 && g.limit <= 29 * 60)
   }
 })
@@ -37,6 +38,8 @@ test('skipping the animation preserves time under snow and the same search', () 
   assert.equal(g.burial, 0)
   g.tick(SETTLED - BURIED)
   assert.equal(g.phase, 'rescue')
+  assert.equal(g.yaw, 0)
+  assert.equal(game().yaw, 0)
   assert.deepEqual(g.target, game().target)
   assert.equal(g.burial, game().burial)
   g.tick(2)
@@ -221,25 +224,4 @@ test('the review distinguishes time without gear from time to retrieve it and pr
   assert.ok(distance(end, g.player) < 0.001)
   assert.equal(end.current.id, 'recovered')
   assert.equal(end.current.pack, null)
-})
-
-test('a last sighting can be marked or moved only during the moving snow after burial', () => {
-  const g = new Rescue({ guided: false, rate: 1 }, 19)
-  const guess = { x: 5, z: 39 }
-  const truePoint = { ...g.target }
-  g.markSighting(guess)
-  assert.equal(g.sighting, null)
-  g.tick(BURIED + 0.2)
-  g.markSighting(guess)
-  assert.deepEqual(g.searchOrigin, guess)
-  g.markSighting({ x: -50, z: 100 })
-  assert.ok(g.missedMark)
-  assert.equal(g.searchOrigin, guess)
-  const next = { x: -1, z: 34 }
-  g.markSighting(next)
-  g.startSearch()
-  g.markSighting(guess)
-  assert.deepEqual(g.searchOrigin, next)
-  assert.deepEqual(g.target, truePoint)
-  assert.ok(g.yaw < 0)
 })

@@ -81,20 +81,6 @@ function draw(ctx: CanvasRenderingContext2D, g: Rescue, at: number) {
   const start = g.trail[0]
   disc(start, 5, 'white')
   label(start, 'Start', -16)
-  ctx.beginPath()
-  ctx.moveTo(x(g.lastSeen), y(g.lastSeen) - 6)
-  ctx.lineTo(x(g.lastSeen) + 6, y(g.lastSeen))
-  ctx.lineTo(x(g.lastSeen), y(g.lastSeen) + 6)
-  ctx.lineTo(x(g.lastSeen) - 6, y(g.lastSeen))
-  ctx.closePath()
-  ctx.fillStyle = '#afc6e1'
-  ctx.fill()
-  label(g.lastSeen, 'Last seen', -17, '#c1d7ec')
-  if (g.sighting) {
-    disc(g.sighting, 6, '#091f31')
-    disc(g.sighting, 4, '#ffca9c')
-    label(g.sighting, 'Your mark', g.sighting.x > 16 ? -20 : 26, '#ffca9c')
-  }
   disc(g.target, 10, '#081d31')
   disc(g.target, 7, mint)
   const nearHead = distance(p, { x: g.target.x - 4, z: g.target.z }) < 5
@@ -123,7 +109,6 @@ function draw(ctx: CanvasRenderingContext2D, g: Rescue, at: number) {
 
 export function reviewMarkup(g: Rescue) {
   return `<details id="review"><summary>Review search route and timeline</summary>
-    ${g.sighting ? '<p class="note">Your mark was ' + distance(g.sighting, g.lastSeen).toFixed(1) + ' m from the last sighting.</p>' : ''}
     <div class="review-meta"><span>${Math.round(g.travelled)} m travelled</span><span>${g.depth.toFixed(1)} m deep</span><span>${g.options.rate}× clock</span></div>
     <canvas width="${width * 2}" height="${height * 2}" role="img" aria-label="Your search route in orange, from the ridge past the last sighting. Léo’s burial site is green."></canvas>
     <div class="scrub"><time></time><input type="range" min="0" step="any" max="${g.elapsed}" value="${g.elapsed}" aria-label="Replay search route"><time>${formatTime(g.elapsed)}</time></div>

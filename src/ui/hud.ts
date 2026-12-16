@@ -1,5 +1,5 @@
 import { PICKUP_RANGE, formatTime, type Rescue } from '../sim/rescue.ts'
-import { BURIED, RELEASE, bearing, clamp, distance, skiLine, wrap, type Point } from '../sim/terrain.ts'
+import { BURIED, RELEASE, bearing, clamp, wrap, type Point } from '../sim/terrain.ts'
 import type { RescueWorld } from '../world/world.ts'
 import { el, svg, type Icon } from './icons.ts'
 import { guidance, prompt, workLabels, type Action } from './prompts.ts'
@@ -136,7 +136,7 @@ export class Hud {
           ? '<b>Avalanche!</b> Keep your eyes on Léo.'
           : 'Léo’s gone under. Remember where you last saw him.',
     )
-    if (t < 6.22) this.mark('focus', world, skiLine(t, g.mirror), 1.96, 'Léo', 'partner', true)
+    if (t < 6.22) this.mark('focus', world, 'skier', 0.28, 'Léo', 'partner')
     else if (g.options.guided && t >= 7.45) this.mark('focus', world, g.lastSeen, 1, 'Last seen', 'last')
   }
   private clock(g: Rescue) {
@@ -146,12 +146,14 @@ export class Hud {
     const status = g.airway
       ? 'Airway clear'
       : g.risk === 'critical'
-        ? 'Injury risk'
+        ? 'Brain injury risk'
         : g.risk === 'high'
           ? 'Low oxygen'
           : 'Buried'
     node.dataset.risk = g.airway ? 'clear' : g.risk
-    write(el('#clock-name'), label)
+    const narrow = window.innerWidth <= 1050
+    const warning = g.risk === 'high' || g.risk === 'critical'
+    write(el('#clock-name'), narrow && !g.airway && warning ? status : label)
     write(el('#time'), value)
     write(el('#rate'), g.phase === 'descent' ? '1×' : g.options.rate + '×')
     write(el('#danger'), status)
@@ -165,11 +167,11 @@ export class Hud {
       (g.missingGear || g.packDistance < 5 || Math.abs(wrap(bearing(g.player, g.pack) - g.yaw)) < 1)
     if (g.pack && lostPack) {
       const text = 'Pack · ' + Math.ceil(g.packDistance) + ' m'
-      this.mark('pack-mark', world, g.pack, 0.85, text, 'rucksack', false, g.missingGear)
+      this.mark('pack-mark', world, g.pack, 0.75, text, 'rucksack', g.missingGear)
     }
     if (!g.options.guided || (g.pack && g.missingGear && g.packDistance > PICKUP_RANGE)) return
     if (g.strike || g.exposed) {
-      if (distance(g.player, g.anchor) > 0.81 && !g.task) {
+      if (!g.withinReach && !g.task) {
         this.mark(
           'focus',
           world,
@@ -177,30 +179,28 @@ export class Hud {
           g.exposed ? 0.45 : 1.34,
           g.exposed ? 'Léo' : 'Probe · ' + g.depth.toFixed(1) + ' m',
           'strike',
-          false,
-          !g.withinReach,
+          true,
         )
       }
       if (!g.exposed && g.withinReach && !g.downhill && !g.task)
-        this.mark('dig-mark', world, g.digSpot, 0.22, 'Dig here', 'dig')
+        this.mark('dig-mark', world, g.digSpot, 0.12, 'Dig here', 'dig', true)
     } else if (!g.reading && g.player.z < g.lastSeen.z - 1.25) {
-      this.mark('focus', world, g.lastSeen, 0.58, 'Last seen', 'last', false, true)
+      this.mark('focus', world, g.lastSeen, 0.58, 'Last seen', 'last', true)
     }
   }
   private mark(
     id: string,
     world: RescueWorld,
-    p: Point,
+    p: Point | 'skier',
     h: number,
     label: string,
     type: string,
-    before = false,
     pin = false,
   ) {
-    const q = world.project(p, h, before)
+    const q = world.project(p, h)
     const marker = el('#' + id)
-    const minY = world.width < 580 ? 156 : 119
-    const maxY = world.height - (before ? 74 : world.height < 520 ? 102 : 162)
+    const minY = p === 'skier' ? 62 : world.width <= 640 && world.height > 500 ? 218 : 119
+    const maxY = world.height - (p === 'skier' ? 74 : world.height < 520 ? 122 : 185)
     const off = !q.inFront || q.x < 49 || q.x > world.width - 49 || q.y < minY || q.y > maxY
     if (off && !pin) return
     marker.dataset.type = type
@@ -213,10 +213,10 @@ export class Hud {
       'px,' +
       Math.round(clamp(y, minY, maxY)) +
       'px) translate(-50%, -100%)'
-    write(
-      marker.querySelector('span')!,
-      off ? (x < world.width / 2 ? '‹ ' + label : label + ' ›') : label,
-    )
+    const vertical = q.inFront && q.x >= 49 && q.x <= world.width - 49
+    const side = x < world.width / 2 ? '‹ ' + label : label + ' ›'
+    const edge = vertical ? (q.y < minY ? '↑ ' : '↓ ') + label : side
+    write(marker.querySelector('span')!, off ? edge : label)
     show(marker, true)
   }
 

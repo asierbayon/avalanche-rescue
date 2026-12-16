@@ -71,6 +71,15 @@ export const ground = (x: number, z: number) => snowHeight(x, z) + deposit(x, z)
 export const spaceDistance = (a: Point, b: Point) =>
   Math.hypot(a.x - b.x, a.z - b.z, ground(a.x, a.z) - ground(b.x, b.z))
 
+// Keep boots and dropped gear in the open corridor between the rock bands.
+// The narrow starting couloir widens into the fan below the last sighting.
+export function inBounds(p: Point): Point {
+  const z = clamp(p.z, -4, 98)
+  const width = 11 + 4 * smooth(20, 29, z) + 4.5 * smooth(32, 53, z) - 4.5 * smooth(79, 88, z)
+  const left = width - 3.7 * smooth(3, 8, z) * smooth(22, 16, z)
+  return { x: clamp(p.x, -left, width), z }
+}
+
 export const RELEASE = 4.25
 export const BURIED = 6.55
 export const SETTLED = 11.4

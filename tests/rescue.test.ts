@@ -175,3 +175,20 @@ test('delays can mean brain injury risk, then death, only while buried', () => {
   assert.equal(other.risk, 'critical')
   assert.equal(other.phase, 'rescue')
 })
+
+test('the entire burial zone and every dropped pack remain reachable on the slope', () => {
+  for (let i = 0; i < 100; i++) {
+    const g = game(i * 6139)
+    g.player = g.digSpot
+    const expected = g.player
+    g.tick(0.01, { forward: 0, right: 1, fast: true })
+    assert.ok(distance(g.player, expected) < 0.1)
+    g.yaw = i
+    g.tick(30, { forward: 1, right: 0, fast: true })
+    assert.ok(Math.abs(g.player.x) < 20 && g.player.z >= -4 && g.player.z <= 98)
+    g.command('pack')
+    assert.ok(g.packDistance < 2.3)
+    g.command('pack')
+    assert.equal(g.pack, null)
+  }
+})

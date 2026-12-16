@@ -96,3 +96,46 @@ test('beacon readings and visible prompts suffice to complete different burials'
     assert.equal(g.mistakes.size, 0)
   }
 })
+
+test('asking for a missing tool does not disable the beacon or recall the pack', () => {
+  const g = make()
+  perform(g, 'pack')
+  assert.ok(g.packDistance > 0 && g.packDistance < 2.3)
+  const drop = g.pack
+  perform(g, 'beacon')
+  g.tick(14, { forward: 1, right: 0, fast: false })
+  assert.ok(g.reading)
+  perform(g, 'takeProbe')
+  assert.ok(g.missingGear)
+  perform(g, 'beacon')
+  assert.ok(g.reading)
+  assert.equal(g.missingGear, false)
+  assert.equal(g.pack, drop)
+  perform(g, 'takeShovel')
+  assert.ok(g.missingGear)
+  assert.equal(g.tool, 'beacon')
+})
+
+test('a missed probe, a strike and an interrupted dig all leave useful next actions', () => {
+  const g = make()
+  perform(g, 'takeProbe')
+  action(g, 'probe')
+  assert.equal(g.strike, null)
+  g.player = { x: g.target.x - 0.46, z: g.target.z }
+  g.yaw = Math.PI / 2
+  action(g, 'probe')
+  assert.ok(g.strike)
+  assert.ok(g.yaw < 0.5 && g.yaw > 0)
+  action(g, 'takeShovel')
+  perform(g, 'dig')
+  g.tick(0.5)
+  assert.ok(g.task && g.digging > 0)
+  assert.equal(prompt(g)?.[2], 'Stop')
+  perform(g, 'dig')
+  assert.equal(g.task, null)
+  g.player = g.digSpot
+  assert.equal(prompt(g)?.[2], 'Keep digging')
+  action(g, 'dig')
+  assert.equal(prompt(g)?.[0], 'clear')
+  assert.ok(g.pitch < -0.25)
+})

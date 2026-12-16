@@ -2,8 +2,9 @@ import {
   BURIED,
   SETTLED,
   bearing,
-  clamp,
   distance,
+  ground,
+  inBounds,
   offset,
   randomSequence,
   skiLine,
@@ -98,6 +99,7 @@ export class Rescue {
   log: { id: Milestone; at: number }[] = []
   mistakes = new Set<Lesson>()
   events: Message[] = []
+  private atEdge = false
 
   readonly options: Options
   readonly seed: number
@@ -150,13 +152,10 @@ export class Rescue {
   }
   get downhill() {
     const p = this.player
-    return p.z > this.anchor.z + 0.55 * this.depth && Math.abs(p.x - this.anchor.x) < 1.7
+    return p.z > this.anchor.z + 0.9 * this.depth && Math.abs(p.x - this.anchor.x) < 1.45
   }
   get withinReach() {
     return distance(this.player, this.anchor) <= this.digRange
-  }
-  get interrupted() {
-    return this.task && this.task.kind !== 'call'
   }
   get separatedTime() {
     return this.separated + (this.pack ? this.elapsed - this.packAt : 0)
@@ -250,10 +249,11 @@ export class Rescue {
     const fine = this.tool === 'probe' || this.tool === 'shovel' || (this.reading?.distance ?? 100) < 4.5
     const pace = fine && !fast ? 0.86 : fast ? 5.7 : 3.6
     const speed = Math.min(pace * carry, (fast ? 5.9 : 3.85) / (1 + 3.2 * climb)) / Math.max(1, length)
-    const next = {
-      x: clamp(this.player.x + x * speed * dt, -28, 28),
-      z: clamp(this.player.z + z * speed * dt, -4, 109),
-    }
+    const step = { x: this.player.x + x * speed * dt, z: this.player.z + z * speed * dt }
+    const next = inBounds(step)
+    const edge = step.x !== next.x || step.z !== next.z
+    if (edge && !this.atEdge) this.say('Edge of the search area · Turn back')
+    this.atEdge = edge
     const moved = distance(this.player, next)
     this.moving = moved / dt
     this.travelled += moved
@@ -273,7 +273,7 @@ export class Rescue {
     switch (command) {
       case 'pack': {
         if (!this.pack) {
-          this.pack = { ...this.player }
+          this.pack = inBounds(offset(this.player, this.yaw, 1.05))
           this.inHand = this.tool === 'shovel' || this.tool === 'probe' ? this.tool : null
           this.packAt = this.elapsed
           this.say('Pack set down here', 'notice')
@@ -290,13 +290,14 @@ export class Rescue {
         break
       }
       case 'beacon':
-        if (this.tool === 'beacon') {
+        if (this.tool === 'beacon' && !this.missingGear) {
           this.searching = !this.searching
           if (!this.searching && !this.strike) this.mistakes.add('send')
         } else {
           this.tool = 'beacon'
           this.searching = true
         }
+        this.missingGear = false
         this.hasSignal = false
         this.say(
           this.searching ? 'Transceiver in search mode' : 'Transceiver transmitting',
@@ -306,16 +307,16 @@ export class Rescue {
       case 'takeProbe':
       case 'takeShovel': {
         const tool = command === 'takeProbe' ? 'probe' : 'shovel'
-        if (this.tool === tool) return
+        if (tool === 'probe' && this.strike) {
+          this.say('Leave the probe in place')
+          return
+        }
         if (this.pack && this.inHand !== tool) {
           this.missingGear = true
           this.say('Your ' + tool + ' is in the pack', 'warning')
           return
         }
-        if (tool === 'probe' && this.strike) {
-          this.say('Leave the probe in place')
-          return
-        }
+        this.missingGear = false
         this.tool = tool
         break
       }
@@ -351,12 +352,17 @@ export class Rescue {
     }
   }
 
-  face(point: Point) {
+  face(point: Point, height = 0.36) {
     this.yaw = bearing(this.player, point)
     this.pitch = Math.atan2(
-      -1.1 + (point.z > this.player.z ? -1 : 1) * Math.abs(point.z - this.player.z) * 0.32,
-      Math.max(1.1, distance(this.player, point)),
+      ground(point.x, point.z) + height - ground(this.player.x, this.player.z) - this.eyeHeight,
+      Math.max(0.26, distance(this.player, point)),
     )
+  }
+  get eyeHeight() {
+    return this.exposed || (this.reading?.distance ?? Infinity) < 3.5 || this.tool === 'probe'
+      ? 1.18
+      : 1.62
   }
   private canDigTarget() {
     return this.strike ? this.withinReach : distance(this.probePoint, this.target) < 0.74
@@ -387,6 +393,7 @@ export class Rescue {
           this.strike = point
           this.record('strike')
           this.tool = 'none'
+          if (this.options.guided) this.face(this.digSpot, 0.08)
           this.say('Probe strike · ' + this.depth.toFixed(1) + ' m deep', 'good')
         } else this.say('No contact · Try another spot')
         break
@@ -396,6 +403,7 @@ export class Rescue {
           this.digging = 1
           this.exposed = true
           this.tool = 'none'
+          this.face(this.target, 0.16 - this.depth)
           this.record('exposed')
           this.say('You reached Léo', 'good')
         } else {

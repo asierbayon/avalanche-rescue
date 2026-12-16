@@ -5,6 +5,8 @@ import type { Icon } from './icons.ts'
 export type Action = Command | 'faceSignal' | 'faceStrike' | 'faceLast' | 'downhill'
 type Prompt = [action: Action, icon: Icon, text: string]
 
+const facingAnchor = (g: Rescue) => Math.abs(wrap(bearing(g.player, g.anchor) - g.yaw)) < 0.23
+
 export const workLabels: Record<Job, string> = {
   assess: 'Checking the slope',
   call: 'Calling mountain rescue',
@@ -19,7 +21,7 @@ export const workLabels: Record<Job, string> = {
 export function prompt(g: Rescue): Prompt | null {
   if (g.task) return [g.task.kind, 'pause', 'Stop']
   if (g.exposed) {
-    if (!g.withinReach) return ['faceStrike', 'locate', 'Face Léo']
+    if (!g.withinReach) return facingAnchor(g) ? null : ['faceStrike', 'locate', 'Face Léo']
     if (!g.airway) return ['clear', 'cross', 'Uncover face']
     if (!g.cared) return ['care', 'care', 'Check breathing']
     if (!g.called) return ['call', 'call', 'Call rescue']
@@ -30,7 +32,7 @@ export function prompt(g: Rescue): Prompt | null {
     return Math.abs(wrap(bearing(g.player, g.pack) - g.yaw)) > 0.3 ? ['pack', 'pack', 'Face pack'] : null
   }
   if (g.strike) {
-    if (!g.withinReach) return ['faceStrike', 'locate', 'Face probe']
+    if (!g.withinReach) return facingAnchor(g) ? null : ['faceStrike', 'locate', 'Face probe']
     if (g.tool !== 'shovel') return ['takeShovel', 'shovel', 'Take shovel']
     return ['dig', 'shovel', g.digging ? 'Keep digging' : 'Start digging']
   }
@@ -67,10 +69,12 @@ export function guidance(g: Rescue): Guidance {
   }
   if (g.strike) {
     if (!g.withinReach) return ['Return to the probe', 'Move to the marker to reach Léo.']
+    if (!g.downhill && g.task?.kind === 'dig')
+      return ['Slow digging', 'Stop and move downhill of the probe to clear snow faster.']
     if (!g.downhill)
       return [
         'Dig from downhill',
-        'Move to the shovel marker, ' + (g.depth * 1.5).toFixed(1) + ' m downhill of the probe.',
+        'Move to “Dig here”, ' + (g.depth * 1.5).toFixed(1) + ' m downhill of the probe.',
       ]
     return [
       'Dig toward the probe',
@@ -117,7 +121,8 @@ export function perform(g: Rescue, action: Action) {
       g.face(g.lastSeen)
       break
     case 'faceStrike':
-      if (g.strike || g.exposed) g.face(g.anchor)
+      if (g.exposed) g.face(g.target, 0.16 - g.depth)
+      else if (g.strike) g.face(g.strike)
       break
     case 'downhill':
       g.yaw = 0
@@ -125,14 +130,19 @@ export function perform(g: Rescue, action: Action) {
       break
     default: {
       const previous = g.tool
+      const carriedPack = !g.pack
       g.command(action)
-      if (g.task?.kind === 'dig' && g.strike && g.withinReach) {
+      if (action === 'pack' && g.pack && carriedPack) {
+        g.pitch = -0.82
+      } else if (g.task?.kind === 'dig' && g.strike && g.withinReach) {
         g.face(g.strike)
         g.pitch = -Math.atan2(1.62 + g.depth * 0.46, Math.max(0.45, distance(g.player, g.strike)))
       } else if (action === 'takeProbe' && previous !== 'probe' && g.tool === 'probe') {
         g.pitch = -1.04
-      } else if (action === 'takeShovel' && g.tool === 'shovel' && !g.strike) {
-        g.pitch = -0.87
+      } else if (action === 'takeShovel' && g.tool === 'shovel') {
+        if (!g.strike) g.pitch = -0.87
+        else if (g.options.guided && !g.downhill) g.face(g.digSpot, 0.08)
+        else g.face(g.strike)
       } else if (action === 'beacon' && previous !== 'beacon') g.pitch = -0.35
     }
   }

@@ -175,12 +175,7 @@ export class RescueWorld {
           ground(p.x, p.z + 0.32) +
           ground(p.x, p.z - 0.32)) /
         6
-      const low =
-        (g.reading?.distance ?? 50) < 3.5 ||
-        g.tool === 'probe' ||
-        g.task?.kind === 'care' ||
-        g.task?.kind === 'clear'
-      const eye = groundY + (low ? 1.18 : 1.62)
+      const eye = groundY + g.eyeHeight
       this.headY =
         Math.abs(eye - this.headY) > 1.5
           ? eye
@@ -200,8 +195,12 @@ export class RescueWorld {
     camera.updateMatrixWorld()
   }
 
-  project(point: Point, height: number, before = false) {
-    const proj = worldPoint(point, height, before).project(this.camera)
+  project(point: Point | 'skier', height: number) {
+    const position =
+      point === 'skier'
+        ? this.skier.head.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, height, 0))
+        : worldPoint(point, height)
+    const proj = position.project(this.camera)
     return {
       x: ((1 + proj.x) * this.width) / 2,
       y: ((1 - proj.y) * this.height) / 2,

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Footprints } from './footprints.ts'
+import { Powder } from './powder.ts'
 import type { Rescue } from '../sim/rescue.ts'
 import { ground, mix, noise, randomSequence, smooth, type Point } from '../sim/terrain.ts'
 import { slopeNormal, up } from './landscape.ts'
@@ -46,7 +47,7 @@ function snowDrift(face: boolean) {
       const side =
         smooth(0.23, 0.35, Math.abs(x)) * smooth(0.89, 0.55, Math.abs(x)) * smooth(0.55, 0.15, y)
       const pile = face
-        ? 0.38 * smooth(0.58, 0.22, Math.hypot(u, v * 1.33)) + 0.033 * rough
+        ? 0.45 * smooth(0.58, 0.22, Math.hypot(u, v * 1.33)) + 0.033 * rough
         : legs * 0.32 + side * 0.24 + 0.088 * rough
       vertices.push(x, y, 0.16 - pile * edge)
       const k = i + j * (pieces + 1)
@@ -152,22 +153,25 @@ function displacedPowder() {
   cloud.frustumCulled = false
   const update = (g: Rescue) => {
     const job = g.task
-    cloud.visible = job?.kind === 'dig'
+    const clearing = job?.kind === 'clear'
+    cloud.visible = job?.kind === 'dig' || clearing
     if (!cloud.visible || !job) return
-    const t = job.elapsed % 0.94
-    const { x, z } = job.point
-    const y = ground(x, z) - g.digging * g.depth
+    const t = job.elapsed % (clearing ? 0.81 : 0.94)
+    const { x, z } = clearing ? g.target : job.point
+    const y = ground(x, z) - g.digging * g.depth + (clearing ? 0.32 - job.elapsed * 0.065 : 0)
+    const force = clearing ? 0.39 : 1
+    material.size = clearing ? 0.011 : 0.023
     const sin = Math.sin(g.yaw),
       cos = Math.cos(g.yaw)
     for (let i = 0; i < n; i++) {
       const p = particles[i]
       const a = Math.max(0, t - p.age - 0.11)
-      const forward = (-1.78 - p.outward) * a
-      const right = p.u * 0.39 + a * (1.35 + p.u)
+      const forward = (-1.78 - p.outward) * a * force
+      const right = (p.u * 0.39 + a * (1.35 + p.u)) * force
       positions.setXYZ(
         i,
-        x + sin * forward + cos * right,
-        y + 0.03 + a * (p.upward * 3.1 + g.digging * 1.55) - 4.905 * a * a,
+        x + sin * forward + cos * right + (clearing ? 0.32 : 0),
+        y + 0.03 + a * (p.upward * 3.1 + g.digging * 1.55) * force - 4.905 * a * a,
         -z - cos * forward + sin * right,
       )
     }
@@ -188,6 +192,7 @@ export class Field {
   private touches = marks(80, 0.047, 0x071a38, 0.9)
   private patient = patient()
   private spray = displacedPowder()
+  private breath = new Powder(12)
   private next = new T.Object3D()
   private height: (x: number, z: number) => number
 
@@ -204,6 +209,7 @@ export class Field {
       this.holeMarks,
       this.touches,
       this.patient.root,
+      this.breath.mesh,
       this.spray.cloud,
     )
     this.clue.rotation.set(1.23, 0.32, 0.28)
@@ -260,10 +266,27 @@ export class Field {
     if (this.patient.root.visible) {
       const { x, z } = g.target
       this.patient.root.position.set(x, ground(x, z) - g.depth + 0.032, -z)
-      this.patient.model.position.z = g.airway ? 0.006 * Math.sin(g.seconds * 2) : 0
+      this.patient.model.position.z = g.airway ? -0.009 * Math.cos((g.breathPhase * Math.PI) / 1.8) : 0
       this.patient.snow.visible = !g.airway
       this.patient.snow.position.z =
-        g.task?.kind === 'clear' ? (0.34 * g.task.elapsed) / g.task.duration : 0
+        g.task?.kind === 'clear' ? 0.36 * smooth(0.38, 0.96, g.task.elapsed / g.task.duration) : 0
+      if (g.airway) {
+        for (let i = 0; i < 12; i++) {
+          const a = g.breathPhase - i * 0.071
+          if (a < 0 || a > 1.5) continue
+          const fade = smooth(0, 0.3, a) * (1 - smooth(0.38, 1.5, a))
+          this.breath.puff(
+            x + 0.3 - a * 0.04 + Math.sin(2 * i + a * 5) * 0.017,
+            this.patient.root.position.y + 0.23 + a * 0.23,
+            z - 0.02 + a * (0.046 + 0.06 * Math.sin(i)),
+            0.09 + a * 0.29,
+            3 * i + a * 0.74,
+            fade * 0.119,
+            1.12,
+          )
+        }
+      }
     }
+    this.breath.finish()
   }
 }

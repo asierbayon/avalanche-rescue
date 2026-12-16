@@ -8,6 +8,7 @@ export class Soundscape {
   private air?: GainNode
   private roar?: GainNode
   private skis?: GainNode
+  private breath?: GainNode
   private white?: AudioBuffer
   private nextPing = 0
   private nextPulse = 0
@@ -19,7 +20,14 @@ export class Soundscape {
   unlock() {
     if (!this.enabled || !window.AudioContext) return
     if (!this.ctx) {
-      const ctx = (this.ctx = new AudioContext())
+      try {
+        this.ctx = new AudioContext()
+      } catch {
+        // Restricted browsers can reject context creation even on a gesture.
+        // Leave the simulation and visual prompts available.
+        return
+      }
+      const ctx = this.ctx
       this.output = ctx.createGain()
       this.output.gain.value = 0.5
       this.output.connect(ctx.destination)
@@ -29,6 +37,7 @@ export class Soundscape {
       this.air = this.loop('bandpass', 480, 0.54)
       this.roar = this.loop('lowpass', 156, 0.65)
       this.skis = this.loop('bandpass', 1370, 0.6)
+      this.breath = this.loop('bandpass', 680, 0.73)
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
   }
@@ -99,6 +108,9 @@ export class Soundscape {
     const wind = 0.091 + 0.035 * Math.sin(g.seconds * 0.83) + 0.017 * Math.sin(g.seconds * 0.37)
     this.air!.gain.setTargetAtTime(wind + 0.34 * avalanche, now, 0.16)
     this.roar!.gain.setTargetAtTime(2.87 * avalanche, now, 0.1)
+    const exhale =
+      g.airway && g.withinReach ? smooth(0, 0.33, g.breathPhase) * smooth(1.5, 0.38, g.breathPhase) : 0
+    this.breath!.gain.setTargetAtTime(exhale * 0.26, now, 0.1)
     this.skis!.gain.setTargetAtTime(
       0.25 * smooth(0.94, 2, t) * (1 - smooth(2.4, 5.4, t)) + 0.05 * g.moving,
       now,
@@ -120,7 +132,14 @@ export class Soundscape {
       this.crunch(1250, 0.305, 0.24)
       this.crunch(3700, 0.089, 0.31, 0.045)
     }
-    if (g.task?.kind === 'dig') {
+    if (g.task?.kind === 'clear') {
+      const count = Math.floor(g.task.elapsed / 0.81)
+      if (count !== this.lastScoop) {
+        this.lastScoop = count
+        this.crunch(2570, 0.34, 0.46)
+        this.crunch(1250, 0.26, 0.32, 0.17)
+      }
+    } else if (g.task?.kind === 'dig') {
       const count = Math.floor(g.task.elapsed / 0.94)
       if (count !== this.lastScoop) {
         this.lastScoop = count

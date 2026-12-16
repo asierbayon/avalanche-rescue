@@ -108,6 +108,7 @@ export class Rescue {
   called = false
   cared = false
   airway = false
+  airwayAt = 0
   exposed = false
   strike: Point | null = null
   attempts: Point[] = []
@@ -428,6 +429,9 @@ export class Rescue {
       ? 1.18
       : 1.62
   }
+  get breathPhase() {
+    return (this.seconds - this.airwayAt) % 3.6
+  }
   private canDigTarget() {
     return this.strike ? this.withinReach : distance(this.probePoint, this.target) < 0.74
   }
@@ -435,6 +439,7 @@ export class Rescue {
     return (this.downhill ? 22 : 38) * this.depth
   }
   private begin(kind: Job, duration: number, point = this.player) {
+    if (kind === 'clear' || kind === 'care') this.face(this.target, 0.16 - this.depth)
     this.task = { kind, duration, elapsed: 0, point: { ...point } }
     this.events.push({ text: kind, kind: 'action', time: this.seconds })
   }
@@ -477,6 +482,7 @@ export class Rescue {
         break
       case 'clear':
         this.airway = true
+        this.airwayAt = this.seconds
         this.savedRisk = this.risk
         this.record('airway')
         this.say('Face uncovered · Check for breathing', 'good')

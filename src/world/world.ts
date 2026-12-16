@@ -197,7 +197,8 @@ export class RescueWorld {
     const camera = this.camera
     let yaw = g.yaw,
       pitch = g.pitch,
-      roll = 0
+      roll = 0,
+      leanIn = 0
     const moving = this.prefs.motion
     if (g.phase === 'descent') {
       const t = g.intro
@@ -230,14 +231,38 @@ export class RescueWorld {
       camera.position.set(p.x, this.headY + amplitude * Math.sin(stride * 2) * 0.024, -p.z)
       pitch += amplitude * Math.sin(stride) * 0.006
       roll = amplitude * Math.cos(stride) * 0.009
+      if (moving && g.task) {
+        const { kind, elapsed, duration } = g.task
+        if (kind === 'assess') {
+          const sweep = (elapsed / duration) * Math.PI
+          yaw += 0.42 * Math.sin(sweep) * Math.sin(sweep * 2)
+          pitch += 0.065 * Math.sin(sweep) ** 2
+        }
+        if (kind === 'clear' || kind === 'care') {
+          leanIn = smooth(0, 0.65, elapsed) * smooth(0, 0.5, duration - elapsed)
+          const { x, z } = g.target
+          const face = new T.Vector3(x + 0.31, ground(x, z) - g.depth + 0.2, -z + 0.04)
+          camera.position.lerp(face, leanIn * 0.21)
+          const toFace = face.sub(camera.position)
+          const gaze = new T.Vector3(0, 0, -1).applyEuler(new T.Euler(pitch, -yaw, 0, 'YXZ'))
+          gaze.lerp(toFace.normalize(), leanIn * 0.75).normalize()
+          yaw = Math.atan2(gaze.x, -gaze.z)
+          pitch = Math.asin(clamp(gaze.y, -1, 1))
+        }
+      }
     }
     const zoom = moving ? smooth(1.6, 5.1, g.intro) * (1 - smooth(6.9, 11, g.intro)) : 0
     const aid = g.exposed && g.withinReach ? 1 : 0
-    camera.fov = (camera.aspect < 1 ? 79 : 67) - zoom * 30 - aid * (camera.aspect < 1 ? 4 : 13)
+    camera.fov =
+      (camera.aspect < 1 ? 79 : 67) - zoom * 30 - aid * (camera.aspect < 1 ? 4 : 13) - leanIn * 8
     camera.updateProjectionMatrix()
     pitch -= zoom * 0.065
     camera.rotation.set(pitch, -yaw, roll, 'YXZ')
     camera.updateMatrixWorld()
+  }
+
+  get heading() {
+    return -this.camera.rotation.y
   }
 
   project(point: Point | 'skier', height: number) {

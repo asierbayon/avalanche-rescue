@@ -105,7 +105,7 @@ export class Hud {
       this.opening(g, world)
       return
     }
-    const angle = (wrap(g.yaw) * 180) / Math.PI
+    const angle = (wrap(world.heading) * 180) / Math.PI
     el('#tape').style.transform = 'translateX(' + (-angle * 1.6 - 36) + 'px)'
     const advice = el('#advice')
     show(advice, g.options.guided)

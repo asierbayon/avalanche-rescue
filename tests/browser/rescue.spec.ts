@@ -87,9 +87,9 @@ async function prepare(page: Page) {
   await expect(page.locator('#signal')).toContainText('No signal')
   await press(page, 'r')
 }
-async function reachPartner(page: Page) {
+async function reachPartner(page: Page, travel = 15000) {
   const action = page.locator('#interact')
-  await walk(page, 'w', 15000)
+  await walk(page, 'w', travel)
   await expect(page.locator('#signal i')).toBeVisible()
   await walk(page, 'd', 950)
   await walk(page, 'w', 6100)
@@ -164,7 +164,12 @@ test('leaving the pack on the ridge forces a timed climb to retrieve it', async 
   await expect(page.locator('#time')).toHaveText('07:19')
   await press(page, '3')
   await expect(page.locator('#slot-takeShovel')).toHaveAttribute('data-state', 'active')
-  await page.clock.fastForward(300_000)
+  await press(page, '1')
+  await press(page, 'r')
+  // The pack is picked up slightly downhill of the original starting point.
+  await reachPartner(page, 14624)
+  await expect(page.getByRole('dialog')).toContainText('Partner rescued')
+  await expect(page.getByRole('dialog')).not.toContainText('moved out of signal range')
   await expect(page.getByRole('dialog')).toContainText('Time without your pack')
   await expect(page.getByRole('dialog')).toContainText('From missing gear to pack retrieval 05:23')
   await page.locator('#review summary').click({ force: true })

@@ -90,6 +90,8 @@ export class Hud {
   }
 
   draw(g: Rescue, world: RescueWorld) {
+    show(this.root, g.phase !== 'result')
+    if (g.phase === 'result') return
     const intro = g.phase === 'descent'
     el('#scene').classList.toggle('marking', g.canMark)
     show(el('#mission'), !intro)
@@ -173,10 +175,10 @@ export class Hud {
       g.pack &&
       (g.missingGear || g.packDistance < 5 || Math.abs(wrap(bearing(g.player, g.pack) - g.yaw)) < 1)
     if (g.pack && lostPack) {
-      const text = 'Pack · ' + Math.ceil(g.packDistance) + ' m'
+      const text = 'Pack · ' + g.packDistance.toFixed(g.packDistance < 5 ? 1 : 0) + ' m'
       this.mark('pack-mark', world, g.pack, 0.75, text, 'rucksack', g.missingGear)
     }
-    if (g.pack && g.missingGear && g.packDistance > PICKUP_RANGE) return
+    if (g.pack && g.missingGear) return
     if (g.sighting && !g.strike && !g.exposed && !g.reading && g.player.z < g.sighting.z - 1.25)
       this.mark('focus', world, g.sighting, 0.1, 'Your mark', 'last', true)
     if (!g.options.guided) return
@@ -209,7 +211,8 @@ export class Hud {
   ) {
     const q = world.project(p, h)
     const marker = el('#' + id)
-    const minY = p === 'skier' ? 62 : world.width <= 640 && world.height > 500 ? 218 : 119
+    const compact = world.width <= 640 && (world.height > 500 || world.height >= world.width)
+    const minY = p === 'skier' ? 62 : compact ? 218 : 119
     const maxY = world.height - (p === 'skier' ? 74 : world.height < 520 ? 122 : 185)
     const off = !q.inFront || q.x < 49 || q.x > world.width - 49 || q.y < minY || q.y > maxY
     if (off && !pin) return

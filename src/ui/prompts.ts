@@ -133,7 +133,7 @@ export function perform(g: Rescue, action: Action) {
       const carriedPack = !g.pack
       g.command(action)
       if (action === 'pack' && g.pack && carriedPack) {
-        g.pitch = -0.82
+        g.pitch = -1.01
       } else if (g.task?.kind === 'dig' && g.strike && g.withinReach) {
         g.face(g.strike)
         g.pitch = -Math.atan2(1.62 + g.depth * 0.46, Math.max(0.45, distance(g.player, g.strike)))

@@ -738,7 +738,7 @@ kbd {
     padding: 5px 8px;
   }
 }
-@media (max-width: 640px) and (min-height: 501px) {
+@media (max-width: 640px) and (min-height: 501px), (max-width: 640px) and (orientation: portrait) {
   #heading {
     display: none;
   }
@@ -886,5 +886,48 @@ kbd {
   }
   #heading {
     height: 46px;
+  }
+}
+@media (max-width: 355px), (max-width: 540px) and (orientation: landscape) {
+  #hud {
+    --outside: 9px;
+  }
+  #clock {
+    padding: 7px 8px;
+    gap: 6px;
+  }
+  .timer-icon svg {
+    width: 18px;
+  }
+  .readout > div {
+    gap: 4px;
+  }
+  #clock-name {
+    letter-spacing: 0.025em;
+  }
+}
+@media (max-width: 540px) and (orientation: landscape) {
+  #heading {
+    width: 92px;
+    margin-left: -46px;
+  }
+  #skip {
+    padding: 9px;
+  }
+  #skip svg {
+    display: none;
+  }
+  #stick {
+    --size: 69px;
+  }
+  #tools {
+    max-width: calc(100vw - 164px);
+  }
+  #tools button {
+    font-size: 9px;
+  }
+  #notice {
+    max-width: 54vw;
+    padding: 6px 10px;
   }
 }

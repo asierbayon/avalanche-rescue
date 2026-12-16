@@ -97,7 +97,8 @@ function draw(ctx: CanvasRenderingContext2D, g: Rescue, at: number) {
   }
   disc(g.target, 10, '#081d31')
   disc(g.target, 7, mint)
-  label(g.target, 'Léo', -17, mint)
+  const nearHead = distance(p, { x: g.target.x - 4, z: g.target.z }) < 5
+  label(g.target, 'Léo', nearHead ? 26 : -17, mint)
   const bag = p.current.pack
   if (bag) {
     ctx.fillStyle = yellow

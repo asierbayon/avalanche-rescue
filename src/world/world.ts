@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { Slide, driftingSnow } from './slide.ts'
 import { Skier } from './skier.ts'
 import { forest, outcrops, sky, snowField, sunlight, worldPoint } from './landscape.ts'
 import {
@@ -24,12 +25,25 @@ export const loadLandscape = () =>
     ),
   )
 
+// On software WebGL, spend the available frame time on movement and input.
+function isSoftwareRenderer() {
+  const probe = document.createElement('canvas').getContext('webgl2')
+  if (!probe) return false
+  const info = probe.getExtension('WEBGL_debug_renderer_info')
+  const driver = info && probe.getParameter(info.UNMASKED_RENDERER_WEBGL)
+  probe.getExtension('WEBGL_lose_context')?.loseContext()
+  return /swiftshader|llvmpipe|software rasterizer/i.test(driver || '')
+}
+
 export class RescueWorld {
   readonly renderer: T.WebGLRenderer
   scene = new T.Scene()
   camera = new T.PerspectiveCamera(68, 1, 0.035, 520)
   skier = new Skier()
-  snow = snowField()
+  flurries = driftingSnow()
+  snow: ReturnType<typeof snowField>
+  slide: Slide
+  private lean: boolean
   sun = new T.DirectionalLight(0xffedcf, 2.18)
   prefs: Preferences
   width = 0
@@ -42,14 +56,22 @@ export class RescueWorld {
 
   constructor(canvas: HTMLCanvasElement, [panorama, atlas, gneiss]: T.Texture[], prefs: Preferences) {
     this.prefs = prefs
+    const lean = (this.lean =
+      prefs.detail === 'low' || (prefs.detail === 'auto' && isSoftwareRenderer()))
+    this.snow = snowField(lean)
+    this.slide = new Slide(this.snow.material.uniforms.powder.value, lean)
+    if (lean) {
+      this.skier.root.traverse((node) => (node.castShadow = false))
+      this.scale = 0.16
+    }
     const renderer = (this.renderer = new T.WebGLRenderer({
       canvas,
       powerPreference: 'high-performance',
-      antialias: true,
+      antialias: !lean,
       alpha: false,
     }))
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = T.PCFSoftShadowMap
+    renderer.shadowMap.type = lean ? T.BasicShadowMap : T.PCFSoftShadowMap
     renderer.shadowMap.autoUpdate = false
     renderer.shadowMap.needsUpdate = true
     this.camera.rotation.order = 'YXZ'
@@ -62,11 +84,19 @@ export class RescueWorld {
     const shadow = this.sun.shadow
     Object.assign(shadow.camera, { left: -74, right: 74, top: 62, bottom: -62, near: 1, far: 225 })
     shadow.camera.updateProjectionMatrix()
-    shadow.mapSize.set(2048, 2048)
+    shadow.mapSize.setScalar(lean ? 1024 : 2048)
     shadow.bias = -0.0003
     shadow.normalBias = 0.035
     this.scene.add(this.sun, this.sun.target, new T.HemisphereLight(0xe0eeff, 0xa2c4ec, 1.97))
-    this.scene.add(this.skier.root, sky(panorama), this.snow, forest(atlas), outcrops(gneiss))
+    this.scene.add(
+      this.slide.root,
+      this.flurries,
+      this.skier.root,
+      sky(panorama),
+      this.snow,
+      forest(atlas),
+      outcrops(gneiss, lean),
+    )
     this.resize()
   }
 
@@ -78,7 +108,7 @@ export class RescueWorld {
       this.prefs.detail === 'high'
         ? 3200000
         : this.prefs.detail === 'low'
-          ? 440000
+          ? 188000
           : 1800000 * this.scale
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(target / (w * h))))
     this.renderer.setSize(w, h, false)
@@ -102,7 +132,7 @@ export class RescueWorld {
               ? this.scale * 1.15
               : this.scale
       this.measured = 0
-      const next = clamp(scale, 0.14, 1)
+      const next = clamp(scale, this.lean ? 0.085 : 0.14, 1)
       if (Math.abs(this.scale - next) > 0.01) {
         this.scale = next
         this.resize()
@@ -153,6 +183,10 @@ export class RescueWorld {
       pitch += amplitude * Math.sin(stride) * 0.006
       roll = amplitude * Math.cos(stride) * 0.009
     }
+    const zoom = moving ? smooth(1.6, 5.1, g.intro) * (1 - smooth(6.9, 11, g.intro)) : 0
+    camera.fov = (camera.aspect < 1 ? 79 : 67) - zoom * 30
+    camera.updateProjectionMatrix()
+    pitch -= zoom * 0.065
     camera.rotation.set(pitch, -yaw, roll, 'YXZ')
     camera.updateMatrixWorld()
   }
@@ -171,9 +205,18 @@ export class RescueWorld {
     this.view(g, delta)
     this.snow.material.uniforms.front.value = slideFront(g.intro)
     this.snow.material.uniforms.pit.value.set(g.target.x, -g.target.z, g.depth, g.digging)
+    this.slide.update(g.intro, g.mirror, g.target, g.digging)
+    this.flurries.material.uniforms.time.value = g.seconds
+    this.flurries.material.uniforms.density.value = this.renderer.getPixelRatio()
     const hidden = !this.skier.root.visible
     this.skier.animate(g.intro, g.mirror)
-    if (!hidden || this.skier.root.visible) this.renderer.shadowMap.needsUpdate = true
+    if (this.lean) {
+      const pos = this.skier.root.position
+      this.snow.material.uniforms.contact.value.set(
+        this.skier.root.visible ? pos.x - 1.03 : 500,
+        pos.z + 0.44,
+      )
+    } else if (!hidden || this.skier.root.visible) this.renderer.shadowMap.needsUpdate = true
     this.renderer.render(this.scene, this.camera)
   }
 }

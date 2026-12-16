@@ -110,9 +110,9 @@ function spaced(min: number, max: number, step: number, outer: number) {
   return values
 }
 
-function groundGeometry() {
-  const xs = spaced(-29, 29, 0.325, 43)
-  const zs = spaced(-6, 110, 0.325, 55)
+function groundGeometry(lean: boolean) {
+  const xs = spaced(-29, 29, lean ? 0.72 : 0.325, 43)
+  const zs = spaced(-6, 110, lean ? 0.72 : 0.325, 55)
   const positions = [],
     indices = [],
     slide = [],
@@ -142,13 +142,14 @@ function groundGeometry() {
   return geometry
 }
 
-export function snowField() {
+export function snowField(lean: boolean) {
   const material = new T.ShaderMaterial({
     lights: true,
     uniforms: {
       ...T.UniformsUtils.clone(T.UniformsLib.lights),
       powder: { value: powderMap() },
       sun: { value: sunlight },
+      contact: { value: new T.Vector2(500, 500) },
       front: { value: -100 },
       pit: { value: new T.Vector4(0, 0, 0, 0) },
     },
@@ -185,6 +186,7 @@ export function snowField() {
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
       uniform sampler2D powder;
+      uniform vec2 contact;
       uniform vec3 sun;
       varying vec3 vNormal;
       varying vec3 point;
@@ -205,6 +207,9 @@ export function snowField() {
         n = normalize(mix(n, faceNormal, clamp(0.2*debris + detail.b*1.45,0.,1.)) + vec3(slopes.x,0.,slopes.y));
         float light = clamp(dot(n,sun),0.,1.);
         float shadow = getShadowMask();
+        vec2 xy = point.xz - contact;
+        float local = length(vec2(xy.x*.69,xy.y+xy.x*.37)*vec2(1.,2.8));
+        shadow *= .24+.76*smoothstep(.36,1.,local);
         float speckle = smoothstep(.80,.99,fine.b) * pow(max(0., dot(eye, reflect(-sun,n))),6.);
         float broad = drifts.a * .085 + rough.a * .035 + fine.b * .045;
         float occlusion = 1. - detail.b*.36 - debris*(.078 - detail.g*.066);
@@ -219,7 +224,7 @@ export function snowField() {
       }
     `,
   })
-  const mesh = new T.Mesh(groundGeometry(), material)
+  const mesh = new T.Mesh(groundGeometry(lean), material)
   mesh.receiveShadow = true
   return mesh
 }
@@ -304,11 +309,12 @@ export function forest(atlas: T.Texture) {
   return mesh
 }
 
-export function outcrops(rockMap: T.Texture) {
+export function outcrops(rockMap: T.Texture, lean: boolean) {
   rockMap.wrapS = rockMap.wrapT = T.MirroredRepeatWrapping
   rockMap.anisotropy = 4
   const rand = randomSequence(81733)
   const geometry = new T.IcosahedronGeometry(1, 1)
+  const coarse = new T.IcosahedronGeometry(1, 0)
   const verts: number[] = [],
     colors: number[] = []
   const p = new T.Vector3()
@@ -317,7 +323,7 @@ export function outcrops(rockMap: T.Texture) {
     const stretch = 0.65 + rand() * 0.66,
       start = rand() * 75
     const shade = 0.67 + rand() * 0.35
-    const item = geometry.getAttribute('position')
+    const item = (lean && Math.abs(x) > 28 ? coarse : geometry).getAttribute('position')
     for (let i = 0; i < item.count; i++) {
       p.fromBufferAttribute(item, i)
       const perturb = noise(p.x * 2 + start, p.z * 2) * 0.21
@@ -351,6 +357,7 @@ export function outcrops(rockMap: T.Texture) {
   meshGeometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   meshGeometry.computeVertexNormals()
   geometry.dispose()
+  coarse.dispose()
   const mesh = new T.Mesh(
     meshGeometry,
     new T.ShaderMaterial({

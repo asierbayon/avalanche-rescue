@@ -2,10 +2,13 @@ import './ui/menu.css'
 import './ui/panels.css'
 import { injectIcons, el } from './ui/icons.ts'
 import { Panels, getPreferences, applyPreferences, updateScreenButton } from './ui/panels.ts'
+import { Soundscape } from './sound.ts'
 import { Rescue } from './sim/rescue.ts'
 import type { RescueWorld } from './world/world.ts'
 
 const prefs = getPreferences()
+const audio = new Soundscape()
+audio.enabled = prefs.sound
 const panels = new Panels(prefs)
 const home = el('#home'),
   play = el('#play')
@@ -23,6 +26,8 @@ window.addEventListener('resize', () => world?.resize())
 async function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   if (!loading.hidden) return
   panels.dismiss()
+  audio.reset()
+  audio.unlock()
   loading.hidden = false
   try {
     if (!world) {
@@ -51,8 +56,10 @@ function frame(now: number) {
   if (!game || !world) return
   const delta = Math.max(0, (now - lastTime) / 1000)
   lastTime = now
+  audio.quiet(!!panels.page)
   if (!panels.page) {
-    game.tick(delta)
+    game.tick(game.phase === 'descent' ? Math.min(delta, 0.22) : delta)
+    audio.update(game)
     world.render(game, delta)
     if (game.phase === 'result') panels.result(game)
   }
@@ -75,6 +82,7 @@ document.addEventListener('click', (event) => {
       break
     case 'home':
       panels.dismiss()
+      audio.quiet(true)
       game = undefined
       home.hidden = false
       play.hidden = true
@@ -104,6 +112,8 @@ document.addEventListener('click', (event) => {
         prefs[action] = !prefs[action]
       if (action.startsWith('detail-')) prefs.detail = action.slice(7) as typeof prefs.detail
       if (action.startsWith('rate-') && !game) prefs.rate = Number(action.slice(5)) as typeof prefs.rate
+      audio.enabled = prefs.sound
+      if (game && prefs.sound) audio.unlock()
       if (game) game.options.guided = prefs.guided
       if (panels.page === 'settings') panels.settings(!!game, action)
       applyPreferences(prefs)

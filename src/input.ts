@@ -43,6 +43,22 @@ export class Controls {
     const stick = el('#stick')
     document.addEventListener('keydown', (e) => this.press(e))
     document.addEventListener('keyup', (e) => this.held.delete(e.code))
+    // A browser can suppress its synthetic click after a swipe or when a
+    // second finger is holding the movement stick. Handle equipment taps at
+    // release and cancel the compatibility click to avoid toggling twice.
+    el('#hud').addEventListener(
+      'touchend',
+      (event) => {
+        for (const contact of event.changedTouches) {
+          const button = (contact.target as Element).closest('button')
+          if (!button || !event.cancelable) continue
+          event.preventDefault()
+          const end = document.elementFromPoint(contact.clientX, contact.clientY)
+          if (end?.closest('button') === button) button.click()
+        }
+      },
+      { passive: false },
+    )
     document.addEventListener('click', (e) => {
       const g = active()
       if (!g) return

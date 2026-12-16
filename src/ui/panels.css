@@ -310,6 +310,21 @@ summary {
 .scrub time:first-child {
   color: white;
 }
+#coverage {
+  padding: 8px 0 14px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #fff2;
+  line-height: 1.45;
+}
+#coverage p {
+  margin-top: 4px;
+}
+#coverage b:first-child {
+  color: #86d6ff;
+}
+#coverage b:last-child {
+  color: #ff94af;
+}
 #review .timeline,
 #review .timeline li {
   display: block;

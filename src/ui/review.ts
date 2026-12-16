@@ -1,3 +1,4 @@
+import { searchCoverage, STRIP_WIDTH, type Coverage } from '../sim/coverage.ts'
 import { formatTime, labels, type Rescue } from '../sim/rescue.ts'
 import { replayPosition } from '../sim/replay.ts'
 import { clamp, distance, ground, slideMask, type Point } from '../sim/terrain.ts'
@@ -46,10 +47,18 @@ function terrain() {
   return base
 }
 
-function draw(ctx: CanvasRenderingContext2D, g: Rescue, at: number) {
+function draw(ctx: CanvasRenderingContext2D, g: Rescue, at: number, coverage: Coverage) {
   const p = replayPosition(g, at)
   ctx.setTransform(2, 0, 0, 2, 0, 0)
   ctx.drawImage(terrain(), 0, 0)
+  const shade = (cells: Point[], color: string) => {
+    ctx.fillStyle = color
+    for (const cell of cells) {
+      ctx.fillRect(x(cell) - scale / 2, y(cell) - scale / 2, scale, scale)
+    }
+  }
+  shade(coverage.covered, '#56caff50')
+  shade(coverage.gaps, '#ff7297dc')
   ctx.lineJoin = ctx.lineCap = 'round'
   const route = new Path2D()
   route.moveTo(x(g.trail[0]), y(g.trail[0]))
@@ -110,8 +119,12 @@ function draw(ctx: CanvasRenderingContext2D, g: Rescue, at: number) {
 export function reviewMarkup(g: Rescue) {
   return `<details id="review"><summary>Review search route and timeline</summary>
     <div class="review-meta"><span>${Math.round(g.travelled)} m travelled</span><span>${g.depth.toFixed(1)} m deep</span><span>${g.options.rate}× clock</span></div>
-    <canvas width="${width * 2}" height="${height * 2}" role="img" aria-label="Your search route in orange, from the ridge past the last sighting. Léo’s burial site is green."></canvas>
+    <canvas width="${width * 2}" height="${height * 2}" role="img" aria-label="Your route is orange. Léo’s burial site is green." aria-describedby="coverage"></canvas>
     <div class="scrub"><time></time><input type="range" min="0" step="any" max="${g.elapsed}" value="${g.elapsed}" aria-label="Replay search route"><time>${formatTime(g.elapsed)}</time></div>
+    <div id="coverage">
+      <strong></strong>
+      <p class="note"><b>Blue</b> shows ${STRIP_WIDTH} m practice strips in Search mode up to the first signal. <b>Pink</b> shows gaps between passes.</p>
+    </div>
     <ol class="timeline">${g.log.map(({ id, at }) => `<li><button type="button"><span>${labels[id]}</span><time>${formatTime(at)}</time></button></li>`).join('')}</ol>
   </details>`
 }
@@ -121,10 +134,20 @@ export function connectReview(root: HTMLElement, g: Rescue) {
   const slider = review.querySelector('input')!
   const current = review.querySelector('time')!
   const canvas = review.querySelector('canvas')!
+  const summary = review.querySelector('#coverage strong')!
+  let coverageAt: ReturnType<typeof searchCoverage> | undefined
   const buttons = review.querySelectorAll('button')
   const refresh = () => {
     const at = slider.valueAsNumber
-    const entry = draw(canvas.getContext('2d')!, g, at)
+    coverageAt ??= searchCoverage(g)
+    const coverage = coverageAt(at)
+    const area = coverage.gaps.length
+    summary.textContent = area
+      ? `About ${area} m² missed between passes. Aim for overlapping strips.`
+      : coverage.comparable
+        ? 'No gaps detected between passes.'
+        : 'No separate search passes to compare.'
+    const entry = draw(canvas.getContext('2d')!, g, at, coverage)
     current.textContent = formatTime(at)
     slider.setAttribute('aria-valuetext', formatTime(at) + ' · ' + labels[entry.id])
     buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(g.log[i] === entry)))
@@ -140,7 +163,7 @@ export function connectReview(root: HTMLElement, g: Rescue) {
   review.addEventListener('toggle', () => {
     if (review.open) {
       refresh()
-      review.querySelector('.scrub')!.scrollIntoView({ block: 'nearest' })
+      review.querySelector('#coverage')!.scrollIntoView({ block: 'nearest' })
     }
   })
 }

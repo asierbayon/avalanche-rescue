@@ -1,25 +1,26 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test as base, type Page } from '@playwright/test'
 
 // Play the production bundle through its normal controls. A repeatable draw
-// from the browser's RNG gives every run the same line and burial.
+// from the browser's RNG gives each scenario a consistent line and burial.
+const test = base.extend<{ seed: number }>({ seed: [440, { option: true }] })
 const errors: string[] = []
-test.beforeEach(async ({ page, offline }) => {
+test.beforeEach(async ({ page, offline, seed }) => {
   errors.length = 0
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (event) => {
     if (event.type() === 'error') errors.push(event.text())
   })
-  await page.addInitScript(() => {
+  await page.addInitScript((seed) => {
     const fill = crypto.getRandomValues.bind(crypto)
     crypto.getRandomValues = (array) => {
       if (array instanceof Uint32Array && array.length === 1) {
-        array[0] = 440
+        array[0] = seed
         return array
       }
       return fill(array)
     }
-  })
+  }, seed)
   const time = Date.UTC(2026, 0, 16, 12)
   await page.clock.install({ time })
   await page.clock.pauseAt(time + 1000)
@@ -155,6 +156,7 @@ test('a full rescue from the ridge to the breathing check, including a break fro
   await expect(dialog.locator('.timeline')).toContainText('Beacon to Send')
   await expect(dialog.locator('.timeline')).toContainText('Breathing checked')
   await expect(dialog.locator('#review canvas')).toBeVisible()
+  await expect(dialog.locator('#coverage strong')).toContainText('No separate search passes')
   await dialog.getByRole('button', { name: /First signal/ }).click({ force: true })
   await expect(dialog.getByRole('slider')).toHaveAttribute('aria-valuetext', /First signal/)
   await dialog.getByRole('button', { name: 'Retry slope' }).click({ force: true })
@@ -167,6 +169,29 @@ test('a full rescue from the ridge to the breathing check, including a break fro
   await expect(dialog).toContainText('Critical rescue')
   await expect(dialog).toContainText('may have caused brain injury')
   await expect(dialog.locator('.comparison')).toContainText('13:05 more')
+})
+
+test.describe('search pass review', () => {
+  // A burial near the runout leaves room for two traverses before reception.
+  test.use({ seed: 9 })
+  test('the replay shows the gap only after the second traverse', async ({ page }) => {
+    await start(page)
+    await prepare(page)
+    await walk(page, 'w', 3600)
+    await walk(page, 'a', 2000)
+    await walk(page, 'd', 5000)
+    await walk(page, 'w', 6600)
+    await walk(page, 'a', 7500)
+    await walk(page, 'w', 6000)
+    await page.clock.fastForward(360_000)
+    await page.locator('#review summary').click({ force: true })
+    const result = page.locator('#coverage strong')
+    await expect(result).toContainText(/\d+ m² missed between passes/)
+    await page.getByRole('button', { name: /Beacon to Search/ }).click({ force: true })
+    await expect(result).toContainText('No separate search passes')
+    await page.getByRole('button', { name: /First signal/ }).click({ force: true })
+    await expect(result).toContainText(/\d+ m² missed between passes/)
+  })
 })
 
 test('leaving the pack on the ridge forces a timed climb to retrieve it', async ({ page }) => {

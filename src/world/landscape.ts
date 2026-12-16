@@ -116,7 +116,7 @@ function groundGeometry(lean: boolean) {
   const positions = [],
     indices = [],
     slide = [],
-    after = []
+    after: number[] = []
   const w = xs.length
   for (let row = 0; row < zs.length; row++)
     for (let col = 0; col < w; col++) {
@@ -139,7 +139,20 @@ function groundGeometry(lean: boolean) {
   geometry.deleteAttribute('normal')
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.computeVertexNormals()
-  return geometry
+  // Interpolate the exact triangles the GPU draws, including in low-detail mode.
+  function surfaceHeight(x: number, z: number) {
+    const col = xs.findIndex((v) => v > x) - 1,
+      row = zs.findIndex((v) => v > z) - 1
+    const u = (x - xs[col]) / (xs[col + 1] - xs[col]),
+      v = (z - zs[row]) / (zs[row + 1] - zs[row])
+    const i = 3 * (col + row * w) + 1
+    const a = after[i],
+      b = after[i + 3],
+      c = after[i + w * 3],
+      d = after[i + w * 3 + 3]
+    return u > v ? a * (1 - u) + b * (u - v) + d * v : a * (1 - v) + c * (v - u) + d * u
+  }
+  return { geometry, surfaceHeight }
 }
 
 export function snowField(lean: boolean) {
@@ -167,12 +180,17 @@ export function snowField(lean: boolean) {
         float progress = smoothstep(-2., 1., front + position.z + slide.b * 2.);
         vec3 pos = position + vec3(0., progress * slide.r, 0.);
         vec2 local = pos.xz - pit.xy;
-        local.y += 0.28;
-        float well = (1. - smoothstep(.45,1.42,length(local*vec2(1.,.72)))) * pit.w;
-        pos.y -= pit.z * well;
+        local.y += .26;
+        float r = length(local*vec2(.98,.81));
+        float well = (1. - smoothstep(.69,1.66,r)) * pit.w;
+        float t=clamp((r-.69)/.97,0.,1.);
+        float slope=6.*t*(1.-t)*pit.w*(pos.y-pit.z);
+        vec2 gradient=slope*local/max(.01,r)*vec2(.96,.66);
+        pos.y = mix(pos.y,pit.z,well);
         point = pos;
         detail = vec3(slide.g * progress, slide.b, well);
-        vNormal = mix(normal, afterNormal, progress);
+        vec3 original = mix(normal, afterNormal, progress);
+        vNormal = normalize(mix(original,vec3(0.,1.,0.),well)-vec3(gradient.x,0.,gradient.y));
         vec3 transformedNormal = normalMatrix * vNormal;
         vec4 worldPosition = vec4(pos,1.);
         gl_Position = projectionMatrix * viewMatrix * worldPosition;
@@ -187,6 +205,7 @@ export function snowField(lean: boolean) {
       #include <shadowmask_pars_fragment>
       uniform sampler2D powder;
       uniform vec2 contact;
+      uniform vec4 pit;
       uniform vec3 sun;
       varying vec3 vNormal;
       varying vec3 point;
@@ -204,7 +223,7 @@ export function snowField(lean: boolean) {
           + (drifts.rg - .5) * .19;
         vec3 n = normalize(vNormal);
         vec3 faceNormal = normalize(cross(dFdx(point),dFdy(point)));
-        n = normalize(mix(n, faceNormal, clamp(0.2*debris + detail.b*1.45,0.,1.)) + vec3(slopes.x,0.,slopes.y));
+        n = normalize(mix(n, faceNormal, 0.18*debris*(1.-detail.b)) + vec3(slopes.x,0.,slopes.y));
         float light = clamp(dot(n,sun),0.,1.);
         float shadow = getShadowMask();
         vec2 xy = point.xz - contact;
@@ -212,7 +231,12 @@ export function snowField(lean: boolean) {
         shadow *= .24+.76*smoothstep(.36,1.,local);
         float speckle = smoothstep(.80,.99,fine.b) * pow(max(0., dot(eye, reflect(-sun,n))),6.);
         float broad = drifts.a * .085 + rough.a * .035 + fine.b * .045;
-        float occlusion = 1. - detail.b*.36 - debris*(.078 - detail.g*.066);
+        float occlusion = 1. - detail.b*.134 - debris*(.078 - detail.g*.066);
+        vec2 nearBody = point.xz-pit.xy;
+        nearBody.x += .15;
+        float ao = length(nearBody*vec2(.8,1.5));
+        occlusion *= 1.-.58*(1.-smoothstep(.3,.84,ao))*smoothstep(.65,.99,detail.b);
+        shadow *= (1.-.83*detail.b);
         vec3 shade = mix(vec3(.21,.355,.56),vec3(.54,.677,.843),n.y*.84);
         vec3 lit = vec3(.64,.492,.305) * (sqrt(light) * .28 + light * .72);
         float ridge = smoothstep(.11,.20,drifts.a * .26 + .14 * sin(point.z*.13+point.x*.075) - 0.075);
@@ -224,9 +248,10 @@ export function snowField(lean: boolean) {
       }
     `,
   })
-  const mesh = new T.Mesh(groundGeometry(lean), material)
+  const { geometry, surfaceHeight } = groundGeometry(lean)
+  const mesh = new T.Mesh(geometry, material)
   mesh.receiveShadow = true
-  return mesh
+  return { mesh, surfaceHeight }
 }
 
 export function forest(atlas: T.Texture) {

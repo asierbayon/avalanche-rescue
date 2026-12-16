@@ -20,7 +20,7 @@ import {
 } from './models.ts'
 import type { Triple } from './models.ts'
 
-function jacket() {
+export function jacket() {
   const pieces = [
     fabric(
       [
@@ -166,6 +166,7 @@ function sideParts(sign: number) {
       shell,
       0.05,
     ),
+    oval([0.08, 0.081, 0.079], [0, 0.145, 0], shell),
     rod([0, -0.159, 0], [0, -0.134, 0], 0.067, black),
   )
   return { thigh, calf, sleeve, lower, glove: glove(), pole: pole(), boot: boot(), ski: ski() }

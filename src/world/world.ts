@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { Field } from './field.ts'
+import { HeldEquipment } from './equipment.ts'
 import { Slide, driftingSnow } from './slide.ts'
 import { Skier } from './skier.ts'
 import { forest, outcrops, sky, snowField, sunlight, worldPoint } from './landscape.ts'
@@ -39,6 +41,8 @@ export class RescueWorld {
   readonly renderer: T.WebGLRenderer
   scene = new T.Scene()
   camera = new T.PerspectiveCamera(68, 1, 0.035, 520)
+  field: Field
+  held = new HeldEquipment()
   skier = new Skier()
   flurries = driftingSnow()
   snow: ReturnType<typeof snowField>
@@ -59,7 +63,8 @@ export class RescueWorld {
     const lean = (this.lean =
       prefs.detail === 'low' || (prefs.detail === 'auto' && isSoftwareRenderer()))
     this.snow = snowField(lean)
-    this.slide = new Slide(this.snow.material.uniforms.powder.value, lean)
+    this.field = new Field(this.snow.surfaceHeight)
+    this.slide = new Slide(this.snow.mesh.material.uniforms.powder.value, lean)
     if (lean) {
       this.skier.root.traverse((node) => (node.castShadow = false))
       this.scale = 0.16
@@ -74,6 +79,8 @@ export class RescueWorld {
     renderer.shadowMap.type = lean ? T.BasicShadowMap : T.PCFSoftShadowMap
     renderer.shadowMap.autoUpdate = false
     renderer.shadowMap.needsUpdate = true
+    this.camera.add(this.held.root)
+    this.scene.add(this.camera)
     this.camera.rotation.order = 'YXZ'
     this.scene.fog = new T.FogExp2(0x9ebde0, 0.0077)
     this.scene.background = new T.Color(0x88b0d8)
@@ -93,7 +100,8 @@ export class RescueWorld {
       this.flurries,
       this.skier.root,
       sky(panorama),
-      this.snow,
+      this.field.root,
+      this.snow.mesh,
       forest(atlas),
       outcrops(gneiss, lean),
     )
@@ -184,7 +192,8 @@ export class RescueWorld {
       roll = amplitude * Math.cos(stride) * 0.009
     }
     const zoom = moving ? smooth(1.6, 5.1, g.intro) * (1 - smooth(6.9, 11, g.intro)) : 0
-    camera.fov = (camera.aspect < 1 ? 79 : 67) - zoom * 30
+    const aid = g.exposed && g.withinReach ? 1 : 0
+    camera.fov = (camera.aspect < 1 ? 79 : 67) - zoom * 30 - aid * (camera.aspect < 1 ? 4 : 13)
     camera.updateProjectionMatrix()
     pitch -= zoom * 0.065
     camera.rotation.set(pitch, -yaw, roll, 'YXZ')
@@ -203,8 +212,15 @@ export class RescueWorld {
   render(g: Rescue, delta: number) {
     this.frameRate(delta)
     this.view(g, delta)
-    this.snow.material.uniforms.front.value = slideFront(g.intro)
-    this.snow.material.uniforms.pit.value.set(g.target.x, -g.target.z, g.depth, g.digging)
+    this.field.update(g)
+    this.held.update(g, this.camera, this.prefs.motion)
+    this.snow.mesh.material.uniforms.front.value = slideFront(g.intro)
+    this.snow.mesh.material.uniforms.pit.value.set(
+      g.target.x,
+      -g.target.z,
+      ground(g.target.x, g.target.z) - g.depth - 0.12,
+      g.digging,
+    )
     this.slide.update(g.intro, g.mirror, g.target, g.digging)
     this.flurries.material.uniforms.time.value = g.seconds
     this.flurries.material.uniforms.density.value = this.renderer.getPixelRatio()
@@ -212,7 +228,7 @@ export class RescueWorld {
     this.skier.animate(g.intro, g.mirror)
     if (this.lean) {
       const pos = this.skier.root.position
-      this.snow.material.uniforms.contact.value.set(
+      this.snow.mesh.material.uniforms.contact.value.set(
         this.skier.root.visible ? pos.x - 1.03 : 500,
         pos.z + 0.44,
       )

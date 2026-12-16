@@ -306,6 +306,34 @@ kbd {
 #signal[data-fine='true'] strong {
   color: var(--lime);
 }
+#signal[data-mode='send'] {
+  padding: 4px;
+}
+#signal[data-mode='search'] {
+  padding: 4px 4px 4px 12px;
+}
+#beacon-mode {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+#beacon-mode button {
+  min-width: 56px;
+  min-height: 40px;
+  padding: 0 9px;
+  background: #ffffff18;
+  border-radius: 6px;
+  font: 500 12px var(--mono);
+  text-transform: uppercase;
+}
+#beacon-mode button[aria-pressed='true'] {
+  color: #061422;
+  background: var(--lime);
+  opacity: 1;
+}
+#beacon-mode kbd {
+  margin: 0 5px;
+}
 .crosshair {
   width: 5px;
   height: 5px;
@@ -564,6 +592,7 @@ kbd {
 @media (hover: hover) {
   .game-options .circle:hover,
   #skip:hover,
+  #beacon-mode button:not(:disabled):hover,
   #tools button:not(:disabled):hover,
   #reset-view:hover,
   #shortcuts:hover {
@@ -648,6 +677,11 @@ kbd {
   #signal i svg {
     width: 21px;
     height: 21px;
+  }
+  #beacon-mode button {
+    min-width: 46px;
+    padding: 0 6px;
+    font-size: 11px;
   }
   #clock {
     padding: 8px 10px;

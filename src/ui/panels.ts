@@ -78,13 +78,18 @@ const guide: [Icon, string, string][][] = [
     ],
     [
       'beacon',
-      'Search from the last sighting',
-      'Keep your pack on. Switch the beacon to search and move downhill. Follow the arrow as the reading falls.',
+      'Search the debris',
+      'Your beacon starts in Send. Select it and switch to Search. Follow falling readings downhill. Keep your pack with you until you need the probe.',
     ],
     [
       'probe',
       'Pinpoint the lowest reading',
-      'Below 3 m, slow down and move in a cross without rotating. Probe in a tight spiral from the minimum. Leave the probe where you feel contact.',
+      'Below 3 m, move in a cross without rotating. At the minimum, open your pack and probe in a tight spiral. Leave the probe at a strike.',
+    ],
+    [
+      'beacon',
+      'Switch back to Send',
+      'Léo is the only person buried in this scenario. Once the probe confirms his position, the search is over. Select your beacon and switch to Send before digging.',
     ],
     [
       'shovel',
@@ -106,12 +111,12 @@ const guide: [Icon, string, string][][] = [
     [
       'beacon',
       'Search and dig',
-      '1 selects your beacon and switches it to search. Press 1 again to switch to send. 2 selects the probe and 3 selects the shovel. Use E to work at your position.',
+      'Select Beacon (1), then tap Send or Search or press M to switch modes. Changing tools keeps the current mode. Select the probe (2) or shovel (3) and use E to work.',
     ],
     [
       'pack',
       'Manage the pack',
-      '4 sets the pack down or picks it up nearby. Press 4 from a distance to face it. Your beacon stays on you. A tool you had out stays with you too.',
+      'Press 4 to take off the pack, then 4 to open it. Take the probe (2), shovel (3) or both. Press 4 to put the pack back on. From a distance, 4 faces the pack.',
     ],
     [
       'compass',
@@ -325,9 +330,7 @@ export class Panels {
         '<li>Follow the decreasing beacon reading. Slow down and search in a cross near the lowest value.</li>',
       )
     if (g.recoveryTime > 0)
-      tips.unshift(
-        '<li>From missing gear to pack retrieval <b>' + formatTime(g.recoveryTime) + '</b></li>',
-      )
+      tips.unshift('<li>Time returning for gear <b>' + formatTime(g.recoveryTime) + '</b></li>')
     if (g.mistakes.has('pack'))
       tips.unshift('<li>Time without your pack <b>' + formatTime(g.separatedTime) + '</b></li>')
     this.render(

@@ -153,6 +153,8 @@ export class RescueWorld {
           g.searching,
           g.pack?.x,
           g.pack?.z,
+          g.pack?.open,
+          g.unpacked.size,
           g.missingGear,
           g.attempts.length,
           g.holes.length,

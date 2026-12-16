@@ -13,7 +13,7 @@ import {
   type Point,
 } from '../sim/terrain.ts'
 import { slopeNormal, up } from './landscape.ts'
-import { backpack, black, block, glove, helmet, navy, oval, rigid, rod, shell, ski } from './models.ts'
+import { rescuePack, black, block, glove, helmet, navy, oval, rigid, rod, shell, ski } from './models.ts'
 import { jacket, plantedProbe } from './skier.ts'
 
 function surfacePatch(radius: number, color: number, strength: number) {
@@ -190,7 +190,7 @@ function clearingPowder() {
 export class Field {
   root = new T.Group()
   private prints: Footprints
-  private pack = backpack(true)
+  private pack = rescuePack()
   private packOcclusion = surfacePatch(0.46, 0x18334c, 0.62)
   private pin = plantedProbe()
   private spot = probeMark()
@@ -208,7 +208,7 @@ export class Field {
     this.prints = new Footprints(height)
     this.root.add(
       this.prints.mesh,
-      this.pack,
+      this.pack.root,
       this.packOcclusion,
       this.pin,
       this.spot,
@@ -245,10 +245,15 @@ export class Field {
       return
     }
     this.prints.update(g)
-    this.pack.visible = this.packOcclusion.visible = !!g.pack
+    const pack = this.pack
+    pack.root.visible = this.packOcclusion.visible = !!g.pack
     if (g.pack) {
-      this.place(this.pack, g.pack, 0.26, false)
-      this.pack.rotation.set(-0.46, Math.PI + 0.12, 0.13, 'YXZ')
+      this.place(pack.root, g.pack, 0.12, true)
+      pack.root.rotateY(-g.pack.yaw).rotateX(-Math.PI / 2)
+      pack.closed.visible = !g.pack.open
+      pack.open.visible = g.pack.open
+      pack.probe.visible = g.pack.open && !g.unpacked.has('probe')
+      pack.shovel.visible = g.pack.open && !g.unpacked.has('shovel')
       this.place(this.packOcclusion, g.pack, 0.04, true)
     }
     this.place(
@@ -263,8 +268,8 @@ export class Field {
       // A shallow tilt follows the broad snow surface rather than individual clumps.
       this.pin.quaternion.setFromUnitVectors(up, slopeNormal(g.strike.x, g.strike.z, ground, 1.6))
     }
-    this.spot.visible = (g.tool === 'probe' || g.tool === 'shovel') && !g.strike && !g.exposed
-    if (this.spot.visible) this.place(this.spot, g.probePoint, 0.04, true)
+    this.spot.visible = g.strike ? !g.digging : g.tool === 'probe' || g.tool === 'shovel'
+    if (this.spot.visible) this.place(this.spot, g.strike ?? g.probePoint, 0.04, true)
     this.holeMarks.visible = this.touches.visible = !g.digging
     this.setMarks(this.holeMarks, g.holes, 0.053)
     this.setMarks(this.touches, g.attempts, 0.019)

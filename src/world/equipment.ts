@@ -47,7 +47,6 @@ function transceiver() {
     block([0.095, 0.113, 0.009], [0, 0.018, 0.043], 0x495b62, 0.006),
     block([0.09, 0.107, 0.009], [0, 0.018, 0.045], 0x081a22, 0.004),
     block([0.087, 0.018, 0.023], [0, -0.091, 0.031], black, 0.005),
-    block([0.046, 0.016, 0.019], [0.012, -0.091, 0.046], 0xff6e20, 0.004),
     block([0.015, 0.016, 0.006], [0, -0.061, 0.052], 0xf4f5e6, 0.003),
     block([0.061, 0.018, 0.024], [0, 0.11, 0.007], rubber, 0.005),
     block([0.024, 0.011, 0.013], [0, 0.11, 0.025], clasp, 0.003),
@@ -146,8 +145,15 @@ function handUnit() {
   hand.rotation.z = -0.4
   const thumb = oval([0.018, 0.046, 0.021], [0.06, -0.029, 0.033], 0x212d36)
   thumb.rotation.z = 0.18
-  group.add(hand, transceiver(), screen.mesh, thumb)
-  return { group, draw: screen.draw }
+  const slider = block([0.046, 0.016, 0.019], [0, -0.091, 0.046], 0xff6e20, 0.004)
+  group.add(hand, transceiver(), slider, screen.mesh, thumb)
+  return {
+    group,
+    draw(g: Rescue) {
+      slider.position.x = g.searching ? 0.018 : -0.018
+      screen.draw(g)
+    },
+  }
 }
 
 function phone() {

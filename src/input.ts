@@ -152,6 +152,7 @@ export class Controls {
     }
     if (e.repeat || g.phase !== 'rescue') return
     if (e.code === 'KeyE') this.interact(g)
+    if (e.code === 'KeyM') perform(g, g.searching ? 'send' : 'search')
     if (e.code in keys) perform(g, keys[e.code])
   }
 

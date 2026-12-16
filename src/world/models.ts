@@ -151,12 +151,36 @@ export function backpack(rescuer = false) {
     rod([-0.164, 0.141, 0.143], [-0.174, 0.087, 0.172], 0.007, shell),
     rod([0.144, 0.132, 0.16], [0.16, 0.072, 0.19], 0.007, shell),
   )
-  if (rescuer)
-    parts.push(
-      rod([0.191, -0.21, 0.018], [0.191, 0.39, 0.018], 0.021, metal),
-      rod([0.13, 0.39, 0.018], [0.252, 0.39, 0.018], 0.024, black),
-    )
   return rigid(...parts)
+}
+
+// The front pocket unzips to the right, exposing the folded probe and shovel.
+export function rescuePack() {
+  const root = new T.Group()
+  const closed = backpack(true)
+  const open = rigid(
+    block([0.368, 0.565, 0.23], [0, 0, 0], 0xe43e0a, 0.089),
+    block([0.35, 0.12, 0.235], [0, 0.21, 0], shell, 0.045),
+    block([0.31, 0.095, 0.19], [0, -0.265, 0.015], black, 0.039),
+    block([0.334, 0.49, 0.07], [0, -0.016, 0.103], black, 0.028),
+    block([0.304, 0.46, 0.04], [0, -0.016, 0.124], navy, 0.017),
+    block([0.32, 0.46, 0.058], [0.322, -0.016, 0.087], shell, 0.026),
+    block([0.29, 0.425, 0.02], [0.321, -0.016, 0.115], black),
+    block([0.27, 0.23, 0.02], [0.321, -0.104, 0.128], navy),
+    block([0.27, 0.019, 0.022], [0.321, 0.01, 0.132], shell),
+  )
+  const probe = rigid(
+    ...[-0.13, -0.105, -0.08].map((x) => rod([x, -0.22, 0.16], [x, 0.19, 0.16], 0.011, metal)),
+    ...[-0.14, 0.12].map((y) => block([0.079, 0.034, 0.033], [-0.105, y, 0.16], 0xffcd25)),
+  )
+  const shovel = rigid(
+    block([0.19, 0.17, 0.04], [0.046, -0.137, 0.16], shell, 0.019),
+    block([0.19, 0.024, 0.045], [0.046, -0.22, 0.16], metal),
+    rod([0.046, -0.14, 0.18], [0.046, 0.17, 0.18], 0.019, metal),
+    rod([-0.029, 0.17, 0.18], [0.121, 0.17, 0.18], 0.022, black),
+  )
+  root.add(closed, open, probe, shovel)
+  return { root, closed, open, probe, shovel }
 }
 
 export function ski(color = navy) {

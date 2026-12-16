@@ -13,9 +13,16 @@ function finish(g: Rescue, command: Command) {
   assert.ok(g.task, 'expected ' + command + ' to begin')
   g.tick(g.task.duration)
 }
+function openPack(g: Rescue) {
+  g.command('pack')
+  assert.equal(g.pack?.open, false)
+  g.command('pack')
+  assert.equal(g.pack?.open, true)
+}
 function strike(g: Rescue) {
   g.player = { x: g.target.x, z: g.target.z - 0.46 }
   g.yaw = 0
+  openPack(g)
   g.command('takeProbe')
   finish(g, 'probe')
   assert.ok(g.strike)
@@ -51,6 +58,7 @@ test('a pack left at the ridge costs a real return climb and blocks both tools',
   const g = game()
   g.command('pack')
   g.command('beacon')
+  g.command('search')
   assert.equal(g.searching, true)
   g.tick(12, { forward: 1, right: 0, fast: true })
   assert.ok(g.packDistance > 60)
@@ -69,26 +77,81 @@ test('a pack left at the ridge costs a real return climb and blocks both tools',
   }
   assert.ok(g.burial - before > 175)
   g.command('pack')
-  assert.equal(g.pack, null)
-  assert.ok(g.separatedTime > 200)
+  assert.equal(g.pack?.open, true)
+  assert.ok(g.separatedTime > 175)
   g.command('takeShovel')
   assert.equal(g.tool, 'shovel')
+  g.command('pack')
+  assert.equal(g.pack, null)
 })
 
-test('a tool in hand stays with you when you drop the pack', () => {
+test('both tools require a nearby open pack, then travel independently of the pack and beacon', () => {
   const g = game()
+  g.command('beacon')
+  for (const state of ['worn', 'closed']) {
+    for (const command of ['takeProbe', 'takeShovel'] as const) {
+      g.command(command)
+      assert.equal(g.tool, 'beacon', state)
+      assert.equal(g.unpacked.size, 0)
+      assert.equal(g.missingGear, false)
+    }
+    g.command('pack')
+  }
+  assert.ok(g.pack?.open)
+  assert.equal(
+    g.log.some((e) => e.id === 'needed'),
+    false,
+  )
   g.command('takeProbe')
+  g.command('takeShovel')
+  assert.equal(g.tool, 'shovel')
   g.command('pack')
   g.command('beacon')
+  g.command('pack')
+  const spot = g.pack
+  g.tick(5, { forward: 1, right: 0, fast: true })
   g.command('takeProbe')
   assert.equal(g.tool, 'probe')
   g.command('takeShovel')
-  assert.equal(g.tool, 'probe')
+  assert.equal(g.tool, 'shovel')
+  assert.equal(g.pack, spot)
+  assert.equal(g.mistakes.has('pack'), false)
+  assert.equal(g.recoveryTime, 0)
+})
+
+test('only changing the mode on the held beacon starts or stops reception', () => {
+  const g = game()
+  g.player = { ...g.target }
+  g.command('search')
+  g.command('beacon')
+  g.command('beacon')
+  assert.equal(g.beaconMode, 'send')
+  assert.equal(g.reading, null)
+  g.command('search')
+  g.tick(0.1)
+  assert.ok(g.hasSignal)
+  openPack(g)
+  g.command('takeProbe')
+  g.command('send')
+  g.command('beacon')
+  assert.equal(g.beaconMode, 'search')
+  assert.ok(g.hasSignal)
+  g.command('send')
+  assert.equal(g.hasSignal, false)
+  assert.equal(g.reading, null)
+  g.tick(0.1)
+  assert.ok(!g.mistakes.has('signalLost'))
+  g.command('search')
+  g.tick(0.1)
+  assert.ok(g.hasSignal)
+  const modes = g.log.map((event) => event.id).filter((id) => id === 'search' || id === 'send')
+  assert.deepEqual(modes, ['search', 'send', 'search'])
 })
 
 test('beacon has a finite range and only gives a minimum distance in fine search', () => {
   const g = game()
   g.command('beacon')
+  g.command('search')
   assert.equal(g.reading, null)
   g.player = { x: g.target.x + 9, z: g.target.z - 18 }
   g.yaw = 0
@@ -97,13 +160,14 @@ test('beacon has a finite range and only gives a minimum distance in fine search
   g.tick(0.1)
   assert.equal(g.reading!.distance, g.depth)
   assert.equal(g.reading!.turn, null)
-  g.command('beacon')
+  g.command('send')
   assert.equal(g.reading, null)
   assert.ok(g.mistakes.has('send'))
 })
 
 test('missed probes and exploratory holes do not unbury the skier', () => {
   const g = game()
+  openPack(g)
   g.command('takeProbe')
   finish(g, 'probe')
   assert.equal(g.attempts.length, 1)
@@ -113,6 +177,25 @@ test('missed probes and exploratory holes do not unbury the skier', () => {
   assert.equal(g.holes.length, 1)
   assert.equal(g.exposed, false)
   assert.ok(g.mistakes.has('blind'))
+})
+
+test('looking around mid-probe keeps the ring and strike at the original insertion point', () => {
+  const g = game()
+  g.player = { x: g.target.x + 0.2, z: g.target.z - 0.46 }
+  g.yaw = 0
+  openPack(g)
+  g.command('takeProbe')
+  const point = g.probePoint
+  g.command('probe')
+  g.yaw = Math.PI
+  assert.deepEqual(g.probePoint, point)
+  g.tick(g.task!.duration)
+  assert.deepEqual(g.strike, point)
+  assert.equal(g.yaw, Math.PI)
+  g.player = g.digSpot
+  g.command('takeShovel')
+  g.command('dig')
+  assert.deepEqual(g.task?.point, point)
 })
 
 test('the shovel is faster downhill and progress survives interruption', () => {
@@ -139,7 +222,10 @@ test('the rescue requires finding the skier, digging, airway, care and help', ()
   const g = game()
   finish(g, 'assess')
   g.command('beacon')
+  g.command('search')
   strike(g)
+  g.command('beacon')
+  g.command('send')
   g.player = g.digSpot
   g.command('takeShovel')
   finish(g, 'dig')
@@ -192,6 +278,7 @@ test('the entire burial zone and every dropped pack remain reachable on the slop
     g.command('pack')
     assert.ok(g.packDistance < 2.3)
     g.command('pack')
+    g.command('pack')
     assert.equal(g.pack, null)
   }
 })
@@ -210,11 +297,15 @@ test('the review distinguishes time without gear from time to retrieve it and pr
   g.tick(2)
   g.command('takeProbe')
   g.command('pack')
-  for (let i = 0; i < 1200 && g.packDistance > 1.5; i++) step()
+  for (let i = 0; i < 1200 && g.packAway; i++) step()
+  const returned = g.elapsed
+  g.tick(2)
+  g.command('pack')
+  g.tick(1)
   g.command('pack')
   assert.equal(g.pack, null)
   assert.ok(g.recoveryTime > 100 && g.recoveryTime < g.separatedTime)
-  assert.equal(g.recoveryTime, g.elapsed - needed)
+  assert.equal(g.recoveryTime, returned - needed)
   assert.equal(g.log.filter((e) => e.id === 'needed').length, 1)
   const mid = replayPosition(g, needed + 6)
   assert.ok(distance(mid, stop) < 0.001)

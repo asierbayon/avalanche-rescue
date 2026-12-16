@@ -1,14 +1,14 @@
-import { PICKUP_RANGE, formatTime, type Rescue } from '../sim/rescue.ts'
+import { formatTime, type Rescue } from '../sim/rescue.ts'
 import { BURIED, RELEASE, bearing, clamp, wrap, type Point } from '../sim/terrain.ts'
 import type { RescueWorld } from '../world/world.ts'
 import { el, svg, type Icon } from './icons.ts'
 import { guidance, prompt, workLabels, type Action } from './prompts.ts'
 
 const belt: [Action, string, Icon, string, string][] = [
-  ['beacon', '1', 'beacon', 'Beacon', 'Switch between search and send'],
+  ['beacon', '1', 'beacon', 'Beacon', 'Select the beacon'],
   ['takeProbe', '2', 'probe', 'Probe', 'Take the probe'],
   ['takeShovel', '3', 'shovel', 'Shovel', 'Take the shovel'],
-  ['pack', '4', 'pack', 'Drop pack', 'Set down your backpack'],
+  ['pack', '4', 'pack', 'Take off', 'Take off your backpack'],
   ['call', 'C', 'call', 'Call', 'Call mountain rescue'],
   ['assess', 'X', 'scan', 'Safety', 'Check the slope for hazards'],
 ]
@@ -60,6 +60,11 @@ export class Hud {
         <div id="advice"><h3></h3><p></p></div>
         <div id="signal" hidden>
           <i>${svg('up')}</i><strong></strong><span></span>
+          <div id="beacon-mode" role="group" aria-label="Beacon mode" title="Change beacon mode (M)">
+            <button data-action="send">Send</button>
+            <button data-action="search">Search</button>
+            <kbd>M</kbd>
+          </div>
         </div>
         <div id="stick" aria-label="Drag to move, past the ring to hurry"><i>${svg('fast')}</i></div>
         <div class="crosshair"></div>
@@ -163,17 +168,19 @@ export class Hud {
   }
 
   private markers(g: Rescue, world: RescueWorld) {
-    const lostPack =
-      g.pack &&
-      (g.missingGear || g.packDistance < 5 || Math.abs(wrap(bearing(g.player, g.pack) - g.yaw)) < 1)
-    if (g.pack && lostPack) {
-      const text = 'Pack · ' + g.packDistance.toFixed(g.packDistance < 5 ? 1 : 0) + ' m'
-      this.mark('pack-mark', world, g.pack, 0.75, text, 'rucksack', g.missingGear)
+    if (g.pack) {
+      const distance = g.packDistance
+      const lookingAtPack = Math.abs(wrap(bearing(g.player, g.pack) - g.yaw)) < 1
+      if (g.requested || (g.packAway && lookingAtPack)) {
+        const text = 'Pack · ' + distance.toFixed(distance < 5 ? 1 : 0) + ' m'
+        this.mark('pack-mark', world, g.pack, 0.55, text, 'rucksack', g.missingGear)
+      }
+      if (g.requested) return
     }
-    if (g.pack && (g.missingGear || (!g.strike && g.packDistance <= PICKUP_RANGE))) return
     if (!g.options.guided) return
     if (g.strike || g.exposed) {
-      if (!g.withinReach && !g.task) {
+      if (g.task) return
+      if (!g.withinReach) {
         this.mark(
           'focus',
           world,
@@ -183,9 +190,11 @@ export class Hud {
           'strike',
           true,
         )
+      } else if (!g.exposed && !g.searching && g.tool === 'shovel' && !g.downhill) {
+        this.mark('dig-mark', world, g.digSpot, 0.12, 'Stand here', 'dig', true)
+      } else if (g.strike && !g.exposed && !g.notice) {
+        this.mark('focus', world, g.strike, 0.12, 'Probe', 'strike', true)
       }
-      if (!g.exposed && g.withinReach && !g.downhill && !g.task)
-        this.mark('dig-mark', world, g.digSpot, 0.12, 'Dig here', 'dig', true)
     }
   }
   private mark(
@@ -237,6 +246,7 @@ export class Hud {
   }
 
   private equipment(g: Rescue) {
+    const away = g.packAway
     for (const [action] of belt) {
       const button = el<HTMLButtonElement>('#slot-' + action)
       const on =
@@ -244,21 +254,25 @@ export class Hud {
         (action === 'takeProbe' && g.tool === 'probe') ||
         (action === 'takeShovel' && g.tool === 'shovel')
       const done =
+        (action === 'beacon' && g.exposed) ||
         (action === 'call' && g.called) ||
         (action === 'assess' && g.checked) ||
-        (action === 'takeProbe' && g.strike !== null)
+        (action === 'takeProbe' && (g.strike !== null || g.exposed)) ||
+        (action === 'takeShovel' && g.exposed)
       const missing =
-        g.pack &&
-        (action === 'pack' ||
-          (action === 'takeProbe' && g.inHand !== 'probe' && !g.strike) ||
-          (action === 'takeShovel' && g.inHand !== 'shovel'))
+        away &&
+        ((action === 'pack' && g.gearInPack) ||
+          (action === 'takeProbe' && !g.unpacked.has('probe') && !g.strike) ||
+          (action === 'takeShovel' && !g.unpacked.has('shovel')))
       button.dataset.state = done ? 'done' : on ? 'active' : missing ? 'away' : ''
       button.disabled = !!g.task || done
       button.setAttribute('aria-pressed', String(on || done))
     }
-    const pack = g.pack ? (g.packDistance <= PICKUP_RANGE ? 'Pick up' : 'Find pack') : 'Drop pack'
+    const pack = !g.pack ? 'Take off' : away ? 'Find pack' : g.pack.open ? 'Put on' : 'Open pack'
     write(el('#slot-pack span'), pack)
-    el('#slot-pack').title = pack + ' (4)'
+    const label = pack.includes('pack') ? pack : pack + ' pack'
+    el('#slot-pack').title = label + ' (4)'
+    el('#slot-pack').setAttribute('aria-label', label)
     write(el('#slot-assess span'), g.checked ? 'Checked' : 'Safety')
     write(el('#slot-call span'), g.called ? 'Called' : 'Call')
   }
@@ -285,23 +299,30 @@ export class Hud {
 
   private reading(g: Rescue) {
     const node = el('#signal')
+    const held = g.tool === 'beacon'
     const visible =
-      (g.tool === 'beacon' || g.searching) &&
-      !g.strike &&
-      !g.exposed &&
-      !g.missingGear &&
-      g.task?.kind !== 'call'
+      (held || (g.searching && !g.strike)) && !g.exposed && !g.missingGear && g.task?.kind !== 'call'
     show(node, visible)
     if (!visible) return
+    const mode = el('#beacon-mode')
+    node.dataset.mode = held ? g.beaconMode : 'stowed'
+    show(mode, held)
+    if (held) {
+      for (const button of mode.querySelectorAll('button')) {
+        const selected = g.beaconMode === button.dataset.action
+        button.setAttribute('aria-pressed', String(selected))
+        button.disabled = selected || !!g.task
+      }
+    }
     const r = g.reading
     node.dataset.fine = String(r?.turn === null)
+    show(el('#signal strong'), g.searching)
+    const minimum = r?.turn === null && !g.strike
+    show(el('#signal span'), !held || minimum)
     show(el('#signal i'), !!r && r.turn !== null)
     if (r?.turn) el('#signal i').style.transform = 'rotate(' + r.turn + 'rad)'
     else el('#signal i').style.transform = ''
-    write(el('#signal strong'), r ? r.distance.toFixed(1) + ' m' : g.searching ? 'No signal' : 'Send')
-    write(
-      el('#signal span'),
-      r?.turn === null ? 'Min ' + g.best.toFixed(1) + ' m' : g.searching ? 'Search' : 'Beacon',
-    )
+    write(el('#signal strong'), r ? r.distance.toFixed(1) + ' m' : g.searching ? 'No signal' : '')
+    write(el('#signal span'), minimum ? 'Min ' + g.best.toFixed(1) + ' m' : !held ? 'Search' : '')
   }
 }

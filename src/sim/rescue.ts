@@ -13,9 +13,11 @@ import {
   type Point,
 } from './terrain.ts'
 
-export type Tool = 'none' | 'beacon' | 'probe' | 'shovel'
+export type Gear = 'probe' | 'shovel'
+export type Tool = 'none' | 'beacon' | Gear
+type BeaconMode = 'send' | 'search'
 export type Job = 'assess' | 'call' | 'probe' | 'dig' | 'clear' | 'care'
-export type Command = Job | 'pack' | 'beacon' | 'takeProbe' | 'takeShovel'
+export type Command = Job | BeaconMode | 'pack' | 'beacon' | 'takeProbe' | 'takeShovel'
 export type Risk = 'urgent' | 'high' | 'critical' | 'fatal'
 export type Phase = 'descent' | 'rescue' | 'result'
 export type EventKind = 'notice' | 'warning' | 'good' | 'action'
@@ -36,19 +38,22 @@ export type Milestone =
   | 'burial'
   | 'assessment'
   | 'help'
+  | BeaconMode
   | 'signal'
   | 'strike'
   | 'exposed'
   | 'airway'
   | 'care'
   | 'dropped'
+  | 'opened'
+  | 'returned'
   | 'needed'
   | 'recovered'
   | 'digging'
   | 'firstProbe'
 export type Lesson = 'pack' | 'safety' | 'lateCall' | 'blind' | 'uphill' | 'send' | 'signalLost'
 export const lessons: Record<Lesson, string> = {
-  pack: 'You left your pack behind. Keep your shovel and probe with you on the descent.',
+  pack: 'You left gear behind. Take both tools or put the pack back on before moving away.',
   safety: 'You entered the slide path before checking for further danger.',
   lateCall: 'You delayed alerting rescue services. Call early from safety when possible.',
   blind: 'You dug before confirming a strike. A probe helps pinpoint the burial and depth.',
@@ -60,10 +65,14 @@ export const labels: Record<Milestone, string> = {
   burial: 'Burial',
   assessment: 'Scene checked',
   help: 'Rescuers alerted',
+  search: 'Beacon to Search',
+  send: 'Beacon to Send',
   signal: 'First signal',
   dropped: 'Pack set down',
+  opened: 'Pack opened',
   needed: 'Tool missing',
-  recovered: 'Pack retrieved',
+  returned: 'Back at pack',
+  recovered: 'Pack back on',
   firstProbe: 'First probe',
   strike: 'Probe strike',
   digging: 'Started digging',
@@ -92,14 +101,14 @@ export class Rescue {
   travelled = 0
   moving = 0
   tool: Tool = 'none'
-  searching = false
-  pack: Point | null = null
-  packAt = 0
-  separated = 0
+  beaconMode: BeaconMode = 'send'
+  pack: (Point & { yaw: number; open: boolean }) | null = null
+  readonly unpacked = new Set<Gear>()
+  requested: Gear | null = null
+  private awayAt: number | null = null
+  private separated = 0
   private neededAt: number | null = null
   recoveryTime = 0
-  inHand: 'shovel' | 'probe' | null = null
-  missingGear = false
   checked = false
   called = false
   cared = false
@@ -145,6 +154,19 @@ export class Rescue {
     return this.pack ? spaceDistance(this.player, this.pack) : 0
   }
 
+  get gearInPack() {
+    return !this.unpacked.has('probe') || !this.unpacked.has('shovel')
+  }
+  get packAway() {
+    return this.packDistance > PICKUP_RANGE
+  }
+  get missingGear() {
+    return this.requested !== null && this.packAway
+  }
+
+  get searching() {
+    return this.beaconMode === 'search'
+  }
   get reading(): Reading | null {
     if (!this.searching || this.task?.kind === 'call') return null
     const d = spaceDistance(this.player, this.target)
@@ -158,6 +180,7 @@ export class Rescue {
   }
 
   get probePoint() {
+    if (this.task?.kind === 'probe') return this.task.point
     return offset(this.player, this.yaw, 0.46)
   }
   get anchor() {
@@ -177,11 +200,13 @@ export class Rescue {
     return distance(this.player, this.anchor) <= this.digRange
   }
   get separatedTime() {
-    return this.separated + (this.pack ? this.elapsed - this.packAt : 0)
+    return this.separated + (this.awayAt !== null ? this.elapsed - this.awayAt : 0)
   }
 
   private record(id: Milestone) {
-    const repeat = id === 'dropped' || id === 'needed' || id === 'recovered'
+    const repeat = ['search', 'send', 'dropped', 'opened', 'needed', 'returned', 'recovered'].includes(
+      id,
+    )
     if (repeat || !this.log.some((entry) => entry.id === id))
       this.log.push({ id, at: this.elapsed, pack: this.pack })
   }
@@ -240,6 +265,7 @@ export class Rescue {
       }
     }
     this.move(dt, motion)
+    if (this.pack) this.trackPack()
     const reading = this.reading
     if (reading && !this.strike) {
       if (!this.hasSignal) {
@@ -256,7 +282,6 @@ export class Rescue {
         this.say('Signal lost · Retrace your steps', 'warning')
       }
     }
-    if (this.pack && this.packDistance > 5 && !this.exposed) this.mistakes.add('pack')
     const onSlide = this.player.z > crown(this.player.x)
     if (!this.searching && onSlide && !this.strike && !this.exposed) this.mistakes.add('send')
     if (!this.checked && onSlide && !this.mistakes.has('safety')) {
@@ -298,6 +323,43 @@ export class Rescue {
     this.player = next
   }
 
+  private trackPack() {
+    if (this.packAway) {
+      this.awayAt ??= this.elapsed
+      if (this.requested && this.neededAt === null) {
+        this.neededAt = this.elapsed
+        this.mistakes.add('pack')
+        this.record('needed')
+      }
+      if (this.packDistance > 5 && this.gearInPack && !this.exposed) this.mistakes.add('pack')
+    } else if (this.awayAt !== null) {
+      this.separated += this.elapsed - this.awayAt
+      this.awayAt = null
+      if (this.neededAt !== null) {
+        this.recoveryTime += this.elapsed - this.neededAt
+        this.neededAt = null
+        this.record('returned')
+      }
+    }
+  }
+
+  private takeGear(item: Gear) {
+    if (!this.unpacked.has(item) && (!this.pack?.open || this.packAway)) {
+      this.requested = item
+      if (this.packAway) {
+        this.trackPack()
+        this.say('Your ' + item + ' is in the pack', 'warning')
+      } else {
+        const step = this.pack ? 'Open your pack' : 'Take off your pack'
+        this.say(step + ' to get the ' + item)
+      }
+      return
+    }
+    this.unpacked.add(item)
+    this.requested = null
+    this.tool = item
+  }
+
   command(command: Command) {
     if (this.phase !== 'rescue') return
     if (this.task) {
@@ -311,59 +373,59 @@ export class Rescue {
     switch (command) {
       case 'pack': {
         if (!this.pack) {
-          this.pack = inBounds(offset(this.player, this.yaw, 1.05))
-          this.inHand = this.tool === 'shovel' || this.tool === 'probe' ? this.tool : null
-          this.packAt = this.elapsed
+          // Keep the pack beside the probe site and out of the digging line.
+          const place =
+            this.strike || this.reading?.turn === null
+              ? offset(this.player, this.yaw - 0.21, 1.27)
+              : offset(this.player, this.yaw, 1.05)
+          this.pack = { ...inBounds(place), yaw: this.yaw, open: false }
           this.record('dropped')
-          this.say('Pack set down here', 'notice')
-        } else if (this.packDistance <= PICKUP_RANGE) {
-          this.separated += this.elapsed - this.packAt
-          if (this.neededAt !== null) this.recoveryTime += this.elapsed - this.neededAt
-          this.neededAt = null
-          this.pack = null
-          this.record('recovered')
-          this.inHand = null
-          this.missingGear = false
-          this.say('Pack recovered', 'good')
-        } else {
+          this.say('Pack set down')
+        } else if (this.packAway) {
           this.face(this.pack)
-          this.say('Move to the pack to pick it up')
+          this.say('Walk back to your pack')
+        } else if (!this.pack.open) {
+          this.pack = { ...this.pack, open: true }
+          this.record('opened')
+          this.say(this.gearInPack ? 'Pack open · Choose your gear' : 'Both tools are out')
+        } else {
+          this.pack = null
+          this.requested = null
+          this.record('recovered')
+          this.say('Pack back on', 'good')
         }
         break
       }
       case 'beacon':
-        if (this.tool === 'beacon' && !this.missingGear) {
-          this.searching = !this.searching
-          if (!this.searching && !this.strike) this.mistakes.add('send')
-        } else {
-          this.tool = 'beacon'
-          this.searching = true
+        if (this.exposed) return
+        this.tool = 'beacon'
+        this.requested = null
+        break
+      case 'search':
+      case 'send':
+        if (this.tool !== 'beacon' || this.missingGear) {
+          this.say('Select the beacon to change modes')
+          return
         }
-        this.missingGear = false
+        if (this.beaconMode === command) return
+        this.beaconMode = command
         this.hasSignal = false
-        this.say(
-          this.searching ? 'Transceiver in search mode' : 'Transceiver transmitting',
-          this.searching ? 'notice' : 'warning',
-        )
+        this.record(command)
+        if (this.searching) this.say('Beacon in Search')
+        else if (!this.strike && this.player.z > crown(this.player.x)) {
+          this.mistakes.add('send')
+          this.say('Beacon in Send · Search paused', 'warning')
+        } else this.say('Beacon in Send', 'good')
         break
       case 'takeProbe':
       case 'takeShovel': {
         const tool = command === 'takeProbe' ? 'probe' : 'shovel'
+        if (this.exposed) return
         if (tool === 'probe' && this.strike) {
           this.say('Leave the probe in place')
           return
         }
-        if (this.pack && this.inHand !== tool) {
-          if (this.neededAt === null && this.packDistance > PICKUP_RANGE) {
-            this.neededAt = this.elapsed
-            this.record('needed')
-          }
-          this.missingGear = true
-          this.say('Your ' + tool + ' is in the pack', 'warning')
-          return
-        }
-        this.missingGear = false
-        this.tool = tool
+        this.takeGear(tool)
         break
       }
       case 'assess':
@@ -379,6 +441,10 @@ export class Rescue {
         break
       case 'dig': {
         if (this.tool !== 'shovel' || this.exposed) return
+        if (this.strike && this.searching) {
+          this.say('Select the beacon and switch to Send before digging', 'warning')
+          return
+        }
         if (this.strike && !this.withinReach) {
           this.say('Move closer to the probe')
           return
@@ -445,7 +511,6 @@ export class Rescue {
           this.strike = point
           this.record('strike')
           this.tool = 'none'
-          if (this.options.guided) this.face(this.digSpot, 0.08)
           this.say('Probe strike · ' + this.depth.toFixed(1) + ' m deep', 'good')
         } else this.say('No contact · Try another spot')
         break
@@ -454,6 +519,7 @@ export class Rescue {
         if (this.canDigTarget()) {
           this.digging = 1
           this.exposed = true
+          this.requested = null
           this.tool = 'none'
           this.face(this.target, 0.16 - this.depth)
           this.record('exposed')

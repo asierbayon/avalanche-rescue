@@ -9,6 +9,9 @@
 #scene:active {
   cursor: grabbing;
 }
+#scene.marking {
+  cursor: crosshair;
+}
 #hud {
   pointer-events: none;
   --outside: clamp(18px, 2.22vw, 36px);

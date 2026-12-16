@@ -47,8 +47,8 @@ export function prompt(g: Rescue): Prompt | null {
     if (signal?.turn && Math.abs(signal.turn) > 0.55) return ['faceSignal', 'locate', 'Face signal']
     if (
       !signal &&
-      g.player.z < g.lastSeen.z - 1 &&
-      Math.abs(wrap(bearing(g.player, g.lastSeen) - g.yaw)) > 0.52
+      g.player.z < g.searchOrigin.z - 1 &&
+      Math.abs(wrap(bearing(g.player, g.searchOrigin) - g.yaw)) > 0.52
     )
       return ['faceLast', 'locate', 'Face last sighting']
   }
@@ -89,7 +89,7 @@ export function guidance(g: Rescue): Guidance {
   if (!g.reading) {
     if (g.task?.kind === 'call')
       return ['Calling rescue', 'Sending your location and reporting one burial.']
-    return g.player.z < g.lastSeen.z
+    return g.player.z < g.searchOrigin.z
       ? ['Pick up a signal', 'Move downhill toward the last place you saw Léo.']
       : ['Search the debris', 'Sweep across the slide path below the last sighting.']
   }
@@ -118,7 +118,7 @@ export function perform(g: Rescue, action: Action) {
       g.pitch = -0.31
       break
     case 'faceLast':
-      g.face(g.lastSeen)
+      g.face(g.searchOrigin)
       break
     case 'faceStrike':
       if (g.exposed) g.face(g.target, 0.16 - g.depth)

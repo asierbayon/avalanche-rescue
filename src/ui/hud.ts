@@ -91,6 +91,7 @@ export class Hud {
 
   draw(g: Rescue, world: RescueWorld) {
     const intro = g.phase === 'descent'
+    el('#scene').classList.toggle('marking', g.canMark)
     show(el('#mission'), !intro)
     show(el('#skip'), intro)
     show(el('#opening'), intro && g.intro < BURIED)
@@ -134,10 +135,16 @@ export class Hud {
         ? '<b>Léo</b> I’ll go first. Watch my line.'
         : state === 'slide'
           ? '<b>Avalanche!</b> Keep your eyes on Léo.'
-          : 'Léo’s gone under. Remember where you last saw him.',
+          : g.missedMark
+            ? 'Choose a point on the snow in the avalanche path.'
+            : g.sighting
+              ? 'Last sighting marked. Tap again to move your mark.'
+              : 'Léo’s gone under. Tap the snow where you last saw him.',
     )
     if (t < 6.22) this.mark('focus', world, 'skier', 0.28, 'Léo', 'partner')
-    else if (g.options.guided && t >= 7.45) this.mark('focus', world, g.lastSeen, 1, 'Last seen', 'last')
+    else if (g.sighting) this.mark('focus', world, g.sighting, 0, 'Your mark', 'last', true)
+    else if (g.options.guided && t >= 9.6)
+      this.mark('focus', world, g.lastSeen, 0.1, 'Last seen', 'last')
   }
   private clock(g: Rescue) {
     const node = el('#clock')
@@ -169,7 +176,10 @@ export class Hud {
       const text = 'Pack · ' + Math.ceil(g.packDistance) + ' m'
       this.mark('pack-mark', world, g.pack, 0.75, text, 'rucksack', g.missingGear)
     }
-    if (!g.options.guided || (g.pack && g.missingGear && g.packDistance > PICKUP_RANGE)) return
+    if (g.pack && g.missingGear && g.packDistance > PICKUP_RANGE) return
+    if (g.sighting && !g.strike && !g.exposed && !g.reading && g.player.z < g.sighting.z - 1.25)
+      this.mark('focus', world, g.sighting, 0.1, 'Your mark', 'last', true)
+    if (!g.options.guided) return
     if (g.strike || g.exposed) {
       if (!g.withinReach && !g.task) {
         this.mark(
@@ -184,7 +194,7 @@ export class Hud {
       }
       if (!g.exposed && g.withinReach && !g.downhill && !g.task)
         this.mark('dig-mark', world, g.digSpot, 0.12, 'Dig here', 'dig', true)
-    } else if (!g.reading && g.player.z < g.lastSeen.z - 1.25) {
+    } else if (!g.sighting && !g.reading && g.player.z < g.lastSeen.z - 1.25) {
       this.mark('focus', world, g.lastSeen, 0.58, 'Last seen', 'last', true)
     }
   }

@@ -253,6 +253,26 @@ export class RescueWorld {
     }
   }
 
+  // Intersect the player's view ray with the snow, never a passing cloud
+  // of powder. A sky or cliff tap cannot set a marker outside the slide.
+  snowAt(clientX: number, clientY: number) {
+    const origin = this.camera.position
+    const ray = new T.Vector3((2 * clientX) / this.width - 1, 1 - (2 * clientY) / this.height, 0.5)
+      .unproject(this.camera)
+      .sub(origin)
+      .normalize()
+    if (ray.z >= -0.1) return null
+    for (let z = 1; z <= 98; z += 0.1) {
+      const d = -(z + origin.z) / ray.z
+      const x = origin.x + d * ray.x
+      if (Math.abs(x) > 24) return null
+      if (origin.y + d * ray.y <= this.snow.surfaceHeight(x, z)) {
+        return z > 4 ? { x, z } : null
+      }
+    }
+    return null
+  }
+
   render(g: Rescue, delta: number) {
     if (this.reuseView(g)) return
     if (!this.settledView) this.frameRate(delta)

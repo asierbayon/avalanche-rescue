@@ -28,6 +28,10 @@ injectIcons()
 applyPreferences(prefs)
 document.addEventListener('fullscreenchange', updateScreenButton)
 window.addEventListener('resize', () => world?.resize())
+el('#scene').addEventListener('pointerup', (event) => {
+  if (!game?.canMark || panels.page || !world || event.button !== 0) return
+  game.markSighting(world.snowAt(event.clientX, event.clientY))
+})
 
 async function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   if (!loading.hidden) return

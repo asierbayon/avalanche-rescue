@@ -69,7 +69,7 @@ const guide: [Icon, string, string][][] = [
     [
       'eye',
       'Watch the last visible point',
-      'Follow Léo’s line. Stay clear of moving snow. Check for further danger before entering the path.',
+      'Watch Léo and tap the snow where he disappears to mark the spot. Stay clear of moving snow. Check for further danger before entering the path.',
     ],
     [
       'call',

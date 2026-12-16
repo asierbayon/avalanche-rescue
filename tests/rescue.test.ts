@@ -222,3 +222,24 @@ test('the review distinguishes time without gear from time to retrieve it and pr
   assert.equal(end.current.id, 'recovered')
   assert.equal(end.current.pack, null)
 })
+
+test('a last sighting can be marked or moved only during the moving snow after burial', () => {
+  const g = new Rescue({ guided: false, rate: 1 }, 19)
+  const guess = { x: 5, z: 39 }
+  const truePoint = { ...g.target }
+  g.markSighting(guess)
+  assert.equal(g.sighting, null)
+  g.tick(BURIED + 0.2)
+  g.markSighting(guess)
+  assert.deepEqual(g.searchOrigin, guess)
+  g.markSighting({ x: -50, z: 100 })
+  assert.ok(g.missedMark)
+  assert.equal(g.searchOrigin, guess)
+  const next = { x: -1, z: 34 }
+  g.markSighting(next)
+  g.startSearch()
+  g.markSighting(guess)
+  assert.deepEqual(g.searchOrigin, next)
+  assert.deepEqual(g.target, truePoint)
+  assert.ok(g.yaw < 0)
+})

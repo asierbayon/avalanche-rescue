@@ -84,6 +84,8 @@ export class Rescue {
   readonly limit: number
   phase: Phase = 'descent'
   intro = 0
+  sighting: Point | null = null
+  missedMark = false
   seconds = 0
   burial = 0
   elapsed = 0
@@ -191,12 +193,24 @@ export class Rescue {
     this.events.push(this.notice)
   }
 
+  get canMark() {
+    return this.phase === 'descent' && this.intro >= BURIED
+  }
+  get searchOrigin() {
+    return this.sighting ?? this.lastSeen
+  }
+  markSighting(point: Point | null) {
+    if (!this.canMark) return
+    this.missedMark = !point || distance(inBounds(point), point) > 0.05
+    if (point && !this.missedMark) this.sighting = point
+  }
+
   startSearch() {
     if (this.phase !== 'descent') return
     this.intro = SETTLED
     this.phase = 'rescue'
     this.elapsed = this.burial = SETTLED - BURIED
-    this.yaw = bearing(this.player, this.lastSeen)
+    this.yaw = bearing(this.player, this.searchOrigin)
     this.pitch = -0.39
   }
 

@@ -185,7 +185,7 @@ function snowLoad() {
   const impact = new T.Object3D()
   const launch = new T.Object3D()
   function update(tool: T.Object3D, stroke: ReturnType<typeof digStroke>) {
-    const { phase, index, period } = stroke
+    const { phase, index } = stroke
     mesh.visible = phase >= contact
     if (!mesh.visible) return
     pose(impact, contact, index)
@@ -196,7 +196,7 @@ function snowLoad() {
     for (const p of pieces) {
       const size = p.radius * (p.spray ? spraySize : loadSize)
       if (!size) continue
-      const age = Math.max(0, (phase - (p.spray ? contact : release)) * period)
+      const age = p.spray ? stroke.contactAge : stroke.releaseAge
       const source = p.spray ? impact : age ? launch : tool
       chunk.position.copy(p.local).applyQuaternion(source.quaternion).add(source.position)
       chunk.position.addScaledVector(p.velocity, age)

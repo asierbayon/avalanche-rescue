@@ -106,6 +106,7 @@ export class RescueWorld {
       this.skier.root,
       sky(panorama),
       this.field.root,
+      this.field.playerSkis,
       this.snow.mesh,
       forest(atlas),
       outcrops(gneiss, lean),
@@ -150,6 +151,7 @@ export class RescueWorld {
           g.yaw,
           g.pitch,
           g.tool,
+          g.travelMode,
           g.searching,
           g.pack?.x,
           g.pack?.z,
@@ -232,7 +234,7 @@ export class RescueWorld {
         Math.abs(eye - this.headY) > 1.5
           ? eye
           : mix(this.headY, eye, 1 - Math.exp(-Math.max(0.008, delta) * 12))
-      const amplitude = moving ? Math.min(g.moving * 0.6, 1) : 0
+      const amplitude = moving ? Math.min(g.moving * 0.6, 1) * (g.travelMode === 'skis' ? 0.2 : 1) : 0
       const stride = g.travelled * 3.8
       camera.position.set(p.x, this.headY + amplitude * Math.sin(stride * 2) * 0.024, -p.z)
       pitch += amplitude * Math.sin(stride) * 0.006
@@ -294,7 +296,7 @@ export class RescueWorld {
       g.task?.kind === 'dig' ? digSurface(g, (x, z) => this.snow.surfaceHeight(x, z, pit)) : null
     this.view(g, delta, cut?.y ?? 0)
     this.field.update(g)
-    this.held.update(g, this.camera, this.prefs.motion, cut)
+    this.held.update(g, this.camera, this.prefs.motion, cut, this.field.probeGrip)
     const blade = this.snow.mesh.material.uniforms.blade.value
     if (cut) this.held.shovel.bladePosition(blade)
     else blade.setScalar(500)

@@ -130,8 +130,11 @@ export class Soundscape {
 
     if (g.travelled - this.lastStep > 0.75) {
       this.lastStep = g.travelled
-      this.crunch(1250, 0.305, 0.24)
-      this.crunch(3700, 0.089, 0.31, 0.045)
+      if (g.travelMode === 'skis') this.crunch(2100, 0.6, 0.12)
+      else {
+        this.crunch(1250, 0.305, 0.24)
+        this.crunch(3700, 0.089, 0.31, 0.045)
+      }
     }
     if (g.task?.kind === 'clear') {
       const count = Math.floor(g.task.elapsed / 0.81)
@@ -155,12 +158,14 @@ export class Soundscape {
       if (e.kind === 'action') {
         if (e.text === 'probe') {
           this.crunch(1300, 0.55, 0.37, 0.13)
-          this.tone(195, 0.16, 0.054, 0.38, 70)
         } else if (e.text === 'call') {
           this.tone(440, 0.36, 0.12, 0, 440)
           this.tone(480, 0.36, 0.12, 0, 480)
         } else this.crunch(1440, 0.31, 0.29)
-      } else if (e.kind === 'good') {
+      } else if (e.kind === 'probeContact') {
+        this.crunch(310, 0.14, 0.3)
+        this.tone(135, 0.12, 0.07, 0, 65)
+      } else if (e.kind === 'good' && !e.text.startsWith('Probe strike')) {
         this.tone(700, 0.25, 0.085)
         this.tone(1050, 0.29, 0.12, 0.08)
       } else if (e.kind === 'warning') {

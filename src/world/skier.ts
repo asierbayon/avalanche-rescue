@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { PROBE_LENGTH } from '../sim/probe.ts'
 import { BURIED, mix, skiLine, smooth, snowHeight } from '../sim/terrain.ts'
 import { slopeNormal, worldPoint } from './landscape.ts'
 import {
@@ -83,7 +84,7 @@ export function jacket() {
   return rigid(...pieces, pack)
 }
 
-function boot() {
+export function boot() {
   const parts = [
     block([0.114, 0.121, 0.287], [0, 0.124, 0.003], 0x2f3743, 0.035),
     block([0.131, 0.037, 0.31], [0, 0.073, 0.006], black),
@@ -259,10 +260,10 @@ export class Skier {
 
 export function plantedProbe() {
   const parts = [
-    rod([0, -0.2, 0], [0, 1.8, 0], 0.013, 0xf6641b),
-    rod([0, 1.8, 0], [0, 1.94, 0], 0.016, black),
+    rod([0, 0, 0], [0, PROBE_LENGTH - 0.14, 0], 0.013, 0xf6641b),
+    rod([0, PROBE_LENGTH - 0.14, 0], [0, PROBE_LENGTH, 0], 0.016, black),
   ]
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 24; i++) {
     const y = 0.1 * i
     parts.push(rod([0, y, 0], [0, y + (i % 5 === 0 ? 0.055 : 0.012), 0], 0.014, black))
   }

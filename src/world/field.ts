@@ -2,6 +2,7 @@ import * as T from 'three'
 import { Footprints } from './footprints.ts'
 import { Powder } from './powder.ts'
 import type { Rescue } from '../sim/rescue.ts'
+import { PROBE_LENGTH } from '../sim/probe.ts'
 import {
   BURIED,
   ground,
@@ -14,7 +15,7 @@ import {
 } from '../sim/terrain.ts'
 import { slopeNormal, up } from './landscape.ts'
 import { rescuePack, black, block, glove, helmet, navy, oval, rigid, rod, shell, ski } from './models.ts'
-import { jacket, plantedProbe } from './skier.ts'
+import { boot, jacket, plantedProbe } from './skier.ts'
 
 function surfacePatch(radius: number, color: number, strength: number) {
   const canvas = document.createElement('canvas')
@@ -189,11 +190,14 @@ function clearingPowder() {
 
 export class Field {
   root = new T.Group()
+  readonly probeGrip = new T.Vector3()
   private prints: Footprints
   private pack = rescuePack()
   private packOcclusion = surfacePatch(0.46, 0x18334c, 0.62)
   private pin = plantedProbe()
   private spot = probeMark()
+  readonly playerSkis = new T.Group()
+  private boots = new T.Group()
   private clue = ski(0xf54f16)
   private holeMarks = marks(40, 0.57, 0x426187, 0.64)
   private touches = marks(80, 0.047, 0x071a38, 0.9)
@@ -205,6 +209,15 @@ export class Field {
 
   constructor(height: (x: number, z: number) => number) {
     this.height = height
+    for (const side of [-1, 1]) {
+      const board = ski(0x1b8899)
+      board.position.x = side * 0.19
+      this.playerSkis.add(board)
+      const foot = boot()
+      foot.position.x = side * 0.19
+      this.boots.add(foot)
+    }
+    this.playerSkis.add(this.boots)
     this.prints = new Footprints(height)
     this.root.add(
       this.prints.mesh,
@@ -240,7 +253,11 @@ export class Field {
 
   update(g: Rescue) {
     this.root.visible = g.phase !== 'descent'
-    if (!this.root.visible) {
+    const skis = g.droppedSkis ?? { ...g.player, yaw: g.yaw }
+    this.place(this.playerSkis, skis, 0.055, true)
+    this.playerSkis.rotateY(-skis.yaw)
+    this.boots.visible = g.travelMode === 'skis'
+    if (g.phase === 'descent') {
       this.holeMarks.count = this.touches.count = 0
       return
     }
@@ -262,11 +279,17 @@ export class Field {
       -0.15,
       false,
     )
-    this.pin.visible = !!g.strike && !g.exposed
-    if (g.strike) {
-      this.place(this.pin, g.strike, -0.13, false)
-      // A shallow tilt follows the broad snow surface rather than individual clumps.
-      this.pin.quaternion.setFromUnitVectors(up, slopeNormal(g.strike.x, g.strike.z, ground, 1.6))
+    const probing = g.probing
+    this.pin.visible = (!!g.strike || !!probing) && !g.exposed
+    if (this.pin.visible) {
+      const point = g.strike ?? g.probePoint
+      const normal = slopeNormal(point.x, point.z, ground, 1.6)
+      this.place(this.pin, point, 0, false)
+      this.probeGrip
+        .copy(this.pin.position)
+        .addScaledVector(normal, Math.min(0.55, PROBE_LENGTH - (probing?.depth ?? g.depth)))
+      this.pin.position.addScaledVector(normal, -(probing?.depth ?? g.probeResult?.depth ?? g.depth))
+      this.pin.quaternion.setFromUnitVectors(up, normal)
     }
     this.spot.visible = g.strike ? !g.digging : g.tool === 'probe' || g.tool === 'shovel'
     if (this.spot.visible) this.place(this.spot, g.strike ?? g.probePoint, 0.04, true)

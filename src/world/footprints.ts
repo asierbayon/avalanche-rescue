@@ -5,7 +5,7 @@ import { distance, mix } from '../sim/terrain.ts'
 // A soft cut into the powder with a lighter lip and compressed tread.
 function sole() {
   const canvas = document.createElement('canvas')
-  canvas.width = 96
+  canvas.width = 192
   canvas.height = 180
   const ctx = canvas.getContext('2d')!
   const shape = new Path2D(
@@ -35,6 +35,11 @@ function sole() {
     ctx.lineTo(63, y)
     ctx.stroke()
   }
+  ctx.filter = 'blur(2px)'
+  ctx.fillStyle = '#54769a'
+  ctx.fillRect(124, 0, 40, 180)
+  ctx.fillStyle = '#c9dded'
+  ctx.fillRect(122, 0, 5, 180)
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   return map
@@ -81,19 +86,22 @@ export class Footprints {
     this.mesh.frustumCulled = false
   }
 
-  private stamp(x: number, z: number, angle: number) {
+  private stamp(x: number, z: number, angle: number, skis = false) {
     const first = (this.next++ % limit) * nodes
     const cos = Math.cos(angle),
       sin = Math.sin(angle)
+    const uv = this.mesh.geometry.getAttribute('uv') as T.BufferAttribute
     let index = first
     for (let j = 0; j <= rows; j++)
       for (let i = 0; i <= columns; i++) {
-        const side = (i / columns - 0.5) * 0.235
-        const front = (j / rows - 0.5) * 0.44
+        const side = (i / columns - 0.5) * (skis ? 0.14 : 0.235)
+        const front = (j / rows - 0.5) * (skis ? 0.48 : 0.44)
         const u = x + cos * side + sin * front,
           v = z - sin * side + cos * front
+        uv.setXY(index, (i / columns) * 0.5 + (skis ? 0.5 : 0), j / rows)
         this.positions.setXYZ(index++, u, this.height(u, v) + 0.011, -v)
       }
+    uv.needsUpdate = true
     this.positions.addUpdateRange(first * 3, nodes * 3)
   }
 
@@ -111,15 +119,24 @@ export class Footprints {
       const a = this.trail[this.index++],
         b = this.trail[this.index]
       const length = distance(a, b)
-      if (!length) continue
+      if (!length) {
+        this.stride = 0
+        continue
+      }
       const speed = (length * g.options.rate) / (b.at - a.at)
       while (this.stride < length) {
         const f = this.stride / length
-        const side = this.left ? -0.11 : 0.11
+        const skis = a.mode === 'skis'
+        const side = skis ? 0 : this.left ? -0.11 : 0.11
         const x = mix(a.x, b.x, f) + Math.cos(b.yaw) * side
         const z = mix(a.z, b.z, f) - Math.sin(b.yaw) * side
-        if (!this.dug || distance({ x, z }, g.target) > 2.6) this.stamp(x, z, b.yaw + side)
-        this.stride += speed < 1.5 ? 0.43 : 0.74
+        if (!this.dug || distance({ x, z }, g.target) > 2.6) {
+          if (skis) {
+            for (const edge of [-0.19, 0.19])
+              this.stamp(x + Math.cos(b.yaw) * edge, z - Math.sin(b.yaw) * edge, b.yaw, true)
+          } else this.stamp(x, z, b.yaw + side)
+        }
+        this.stride += skis ? 0.32 : speed < 1.5 ? 0.43 : 0.74
         this.left = !this.left
       }
       this.stride -= length

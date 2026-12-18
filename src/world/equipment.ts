@@ -216,20 +216,28 @@ export class HeldEquipment {
     this.root.add(this.unit.group, this.probe, this.shovel.root, this.hand, this.phone)
   }
 
-  update(g: Rescue, camera: T.PerspectiveCamera, motion: boolean, cut: DigSurface | null) {
+  update(
+    g: Rescue,
+    camera: T.PerspectiveCamera,
+    motion: boolean,
+    cut: DigSurface | null,
+    probeGrip: T.Vector3,
+  ) {
     const t = g.seconds
     const tool = g.task?.kind === 'call' ? 'phone' : g.tool
     this.root.visible = g.phase === 'rescue' && tool !== 'none' && !g.exposed && !g.missingGear
     if (!this.root.visible) return
     this.unit.group.visible = tool === 'beacon'
     this.phone.visible = tool === 'phone'
-    this.probe.visible = tool === 'probe'
+    // The inserted shaft is anchored to the snow in Field; do not draw a second
+    // camera-attached probe that would drift when looking around mid-insertion.
+    this.probe.visible = tool === 'probe' && !g.probing
     this.shovel.root.visible = tool === 'shovel'
     this.hand.visible = tool === 'probe'
     const aspect = camera.aspect
     const narrow = smooth(1.33, 0.48, aspect)
     const moving = clamp(g.moving * 0.52, 0, 1)
-    const swing = motion ? Math.sin(g.travelled * 3.8) * moving : 0
+    const swing = motion ? Math.sin(g.travelled * 3.8) * moving * (g.travelMode === 'skis' ? 0.2 : 1) : 0
     const breath = motion ? Math.cos(t * 2) * 0.004 + swing * 0.009 : 0
     if (tool === 'shovel') {
       this.root.position.set(0, 0, 0)
@@ -245,12 +253,17 @@ export class HeldEquipment {
     this.root.scale.setScalar(size)
     if (tool === 'beacon') this.unit.draw(g)
     if (tool === 'probe') {
-      const a = g.task?.kind === 'probe' ? g.task.elapsed : 0
-      const stroke = smooth(0, 0.36, a) * (1 - smooth(0.75, 1.3, a))
+      const stroke = g.probing ? Math.min(1, g.probing.depth / 0.7) : 0
       this.root.rotation.set(-0.25 + stroke * 0.16, -0.14, 0.29 - stroke * 0.25)
       this.root.position.x *= 1 - stroke * 0.84
       this.root.position.y += 0.07 - stroke * 0.197
       this.root.position.z -= stroke * 0.126
+      if (g.probing) {
+        this.root.position.copy(probeGrip)
+        camera.worldToLocal(this.root.position)
+        this.root.rotation.set(0, 0, 0)
+        this.root.scale.setScalar(1)
+      }
     }
   }
 }

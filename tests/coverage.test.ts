@@ -7,7 +7,7 @@ import { slideMask } from '../src/sim/terrain.ts'
 // Deliberately sparse replay, one waypoint per second.
 function route(points: [number, number][], events: [Milestone, number][] = [['search', 0]]) {
   const g = new Rescue({ guided: false, rate: 1 }, 9)
-  g.trail = points.map(([x, z], at) => ({ x, z, at, yaw: 0 }))
+  g.trail = points.map(([x, z], at) => ({ x, z, at, yaw: 0, mode: 'skis' }))
   g.player = g.trail.at(-1)!
   g.elapsed = points.length - 1
   for (const [id, at] of events) g.log.push({ id, at, pack: null })

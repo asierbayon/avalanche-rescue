@@ -1,3 +1,12 @@
+import { snowSurface, travelSpeed, travelStaminaChange, type TravelMode } from './travel.ts'
+import { DIG_DRAIN, diggingTime, diggingWork } from './effort.ts'
+import {
+  PROBE_LENGTH,
+  probeContactTime,
+  probeDuration,
+  probeStroke,
+  type ProbeContact,
+} from './probe.ts'
 import {
   BURIED,
   SETTLED,
@@ -16,11 +25,11 @@ import {
 export type Gear = 'probe' | 'shovel'
 export type Tool = 'none' | 'beacon' | Gear
 type BeaconMode = 'send' | 'search'
-export type Job = 'assess' | 'call' | 'probe' | 'dig' | 'clear' | 'care'
-export type Command = Job | BeaconMode | 'pack' | 'beacon' | 'takeProbe' | 'takeShovel'
+export type Job = 'assess' | 'call' | 'probe' | 'dig' | 'clear' | 'care' | 'skisOff' | 'skisOn'
+export type Command = Job | BeaconMode | 'pack' | 'beacon' | 'takeProbe' | 'takeShovel' | 'skis'
 export type Risk = 'urgent' | 'high' | 'critical' | 'fatal'
 export type Phase = 'descent' | 'rescue' | 'result'
-export type EventKind = 'notice' | 'warning' | 'good' | 'action'
+export type EventKind = 'notice' | 'warning' | 'good' | 'action' | 'probeContact'
 export type ClockRate = 1 | 5 | 8
 export interface Options {
   guided: boolean
@@ -32,7 +41,14 @@ export const PICKUP_RANGE = 2.3
 export const RANGE = 44
 export const FINE_RANGE = 3
 export type Reading = { distance: number; turn: number | null }
-type Task = { kind: Job; elapsed: number; duration: number; point: Point }
+type Task = {
+  kind: Job
+  elapsed: number
+  duration: number
+  point: Point
+  stamina?: number
+  probe?: ProbeContact
+}
 export type Message = { text: string; kind: EventKind; time: number }
 export type Milestone =
   | 'burial'
@@ -51,6 +67,8 @@ export type Milestone =
   | 'recovered'
   | 'digging'
   | 'firstProbe'
+  | 'skisOff'
+  | 'skisOn'
 export type Lesson = 'pack' | 'safety' | 'lateCall' | 'blind' | 'uphill' | 'send' | 'signalLost'
 export const lessons: Record<Lesson, string> = {
   pack: 'You left gear behind. Take both tools or put the pack back on before moving away.',
@@ -62,6 +80,8 @@ export const lessons: Record<Lesson, string> = {
   signalLost: 'You moved out of signal range. Watch the readings and retrace your route.',
 }
 export const labels: Record<Milestone, string> = {
+  skisOff: 'Skis left behind',
+  skisOn: 'Skis back on',
   burial: 'Burial',
   assessment: 'Scene checked',
   help: 'Rescuers alerted',
@@ -90,6 +110,9 @@ export class Rescue {
   readonly mirror: number
   readonly depth: number
   readonly limit: number
+  readonly receptionRange: number
+  readonly snow: { label: string; resistance: number }
+  stamina = 1
   phase: Phase = 'descent'
   intro = 0
   seconds = 0
@@ -100,6 +123,8 @@ export class Rescue {
   pitch = -0.32
   travelled = 0
   moving = 0
+  travelMode: TravelMode = 'skis'
+  droppedSkis: (Point & { yaw: number }) | null = null
   tool: Tool = 'none'
   beaconMode: BeaconMode = 'send'
   pack: (Point & { yaw: number; open: boolean }) | null = null
@@ -117,6 +142,7 @@ export class Rescue {
   exposed = false
   strike: Point | null = null
   attempts: Point[] = []
+  probeResult: (ProbeContact & { point: Point; attempt: number }) | null = null
   holes: Point[] = []
   digging = 0
   savedRisk: Risk | null = null
@@ -125,7 +151,7 @@ export class Rescue {
   task: Task | null = null
   notice: Message | null = null
   log: { id: Milestone; at: number; pack: Point | null }[] = []
-  trail = [{ x: 0, z: 0, at: 0, yaw: 0 }]
+  trail = [{ x: 0, z: 0, at: 0, yaw: 0, mode: 'skis' as TravelMode }]
   mistakes = new Set<Lesson>()
   events: Message[] = []
   private atEdge = false
@@ -141,6 +167,12 @@ export class Rescue {
     this.depth = Math.round(8 + random() * 6) / 10
     // A fictional scenario budget, never an estimate of real survival.
     this.limit = 60 * (22 + random() * 7)
+    this.receptionRange = Math.round(28 + random() * (RANGE - 28))
+    this.snow = [
+      { label: 'Loose debris', resistance: 1.15 },
+      { label: 'Settled debris', resistance: 1.5 },
+      { label: 'Dense debris', resistance: 2 },
+    ][Math.floor(random() * 3)]!
     this.record('burial')
   }
 
@@ -148,6 +180,13 @@ export class Rescue {
     if (this.savedRisk) return this.savedRisk
     const fraction = this.burial / this.limit
     return fraction >= 1 ? 'fatal' : fraction >= 0.62 ? 'critical' : fraction >= 0.38 ? 'high' : 'urgent'
+  }
+
+  get surface() {
+    return snowSurface(this.player)
+  }
+  get skisAway() {
+    return !!this.droppedSkis && spaceDistance(this.player, this.droppedSkis) > PICKUP_RANGE
   }
 
   get packDistance() {
@@ -171,7 +210,7 @@ export class Rescue {
     if (!this.searching || this.task?.kind === 'call') return null
     const d = spaceDistance(this.player, this.target)
     const value = Math.hypot(d, this.depth)
-    if (value > RANGE) return null
+    if (value > this.receptionRange) return null
     const curve = 0.19 * Math.sin(d / 6) * Math.min(1, d / 12)
     return {
       distance: Math.round(value * 10) / 10,
@@ -182,6 +221,9 @@ export class Rescue {
   get probePoint() {
     if (this.task?.kind === 'probe') return this.task.point
     return offset(this.player, this.yaw, 0.46)
+  }
+  get probing() {
+    return this.task?.probe ? probeStroke(this.task.elapsed, this.task.probe) : null
   }
   get anchor() {
     return this.strike ?? this.target
@@ -204,9 +246,17 @@ export class Rescue {
   }
 
   private record(id: Milestone) {
-    const repeat = ['search', 'send', 'dropped', 'opened', 'needed', 'returned', 'recovered'].includes(
-      id,
-    )
+    const repeat = [
+      'search',
+      'send',
+      'dropped',
+      'opened',
+      'needed',
+      'returned',
+      'recovered',
+      'skisOff',
+      'skisOn',
+    ].includes(id)
     if (repeat || !this.log.some((entry) => entry.id === id))
       this.log.push({ id, at: this.elapsed, pack: this.pack })
   }
@@ -253,18 +303,36 @@ export class Rescue {
         )
       }
     }
+    const working = !!this.task
     if (this.task) {
       const job = this.task
+      const workSeconds = Math.min(dt, job.duration - job.elapsed)
+      if (
+        job.probe?.hit &&
+        job.elapsed < probeContactTime(job.probe.depth) &&
+        job.elapsed + workSeconds >= probeContactTime(job.probe.depth)
+      )
+        this.events.push({ text: 'Soft probe contact', kind: 'probeContact', time: this.seconds })
       job.elapsed = Math.min(job.elapsed + dt, job.duration)
-      if (job.kind === 'dig' && this.canDigTarget()) {
-        this.digging = Math.min(1, this.digging + dt / this.digDuration())
+      if (job.kind === 'dig') {
+        if (this.canDigTarget())
+          this.digging = Math.min(
+            1,
+            this.digging + diggingWork(workSeconds, this.stamina) / this.digEffort(),
+          )
+        this.stamina = Math.max(0, this.stamina - workSeconds * DIG_DRAIN)
+      } else {
+        this.stamina = Math.min(1, this.stamina + workSeconds * 0.035)
       }
       if (job.elapsed >= job.duration) {
         this.task = null
         this.complete(job)
       }
     }
-    this.move(dt, motion)
+    const change = this.move(dt, motion)
+    if (!working) {
+      this.stamina = Math.max(0, Math.min(1, this.stamina + dt * change))
+    }
     if (this.pack) this.trackPack()
     const reading = this.reading
     if (reading && !this.strike) {
@@ -297,30 +365,56 @@ export class Rescue {
     this.moving = 0
     if (length < 0.01 || this.task) {
       if (wasMoving)
-        this.trail.push({ ...this.player, yaw: this.yaw, at: this.elapsed - dt * this.options.rate })
-      return
+        this.trail.push({
+          ...this.player,
+          yaw: this.yaw,
+          mode: this.travelMode,
+          at: this.elapsed - dt * this.options.rate,
+        })
+      return 0.035
     }
     const x = forward * Math.sin(this.yaw) + right * Math.cos(this.yaw)
     const z = forward * Math.cos(this.yaw) - right * Math.sin(this.yaw)
-    const climb = Math.max(0, -z / length)
-    const carry = this.pack ? 1.05 : 1
     const fine = this.tool === 'probe' || this.tool === 'shovel' || (this.reading?.distance ?? 100) < 4.5
-    const pace = fine && !fast ? 0.86 : fast ? 5.7 : 3.6
-    const speed = Math.min(pace * carry, (fast ? 5.9 : 3.85) / (1 + 3.2 * climb)) / Math.max(1, length)
+    const terrainPace = travelSpeed(
+      this.player,
+      { x: x / length, z: z / length },
+      this.travelMode,
+      forward / length,
+      fast,
+    )
+    const pace = (fine && !fast ? Math.min(0.65, terrainPace) : terrainPace) * (0.6 + 0.4 * this.stamina)
+    const speed = pace / Math.max(1, length)
     const step = { x: this.player.x + x * speed * dt, z: this.player.z + z * speed * dt }
     const next = inBounds(step)
     const edge = step.x !== next.x || step.z !== next.z
     if (edge && !this.atEdge) this.say('Edge of the search area · Turn back')
     this.atEdge = edge
     const moved = distance(this.player, next)
+    const staminaChange =
+      moved > 0
+        ? travelStaminaChange(
+            this.player,
+            { x: (next.x - this.player.x) / moved, z: (next.z - this.player.z) / moved },
+            this.travelMode,
+            forward / length,
+            fast,
+          ) * Math.min(1, length)
+        : 0.035
     // Bracket still intervals so a replay never walks during a call or dig.
     if (moved && !wasMoving)
-      this.trail.push({ ...this.player, yaw: this.yaw, at: this.elapsed - dt * this.options.rate })
+      this.trail.push({
+        ...this.player,
+        yaw: this.yaw,
+        mode: this.travelMode,
+        at: this.elapsed - dt * this.options.rate,
+      })
     if (distance(next, this.trail.at(-1)!) > 0.38 || (!moved && wasMoving))
-      this.trail.push({ ...next, yaw: this.yaw, at: this.elapsed })
+      this.trail.push({ ...next, yaw: this.yaw, mode: this.travelMode, at: this.elapsed })
     this.moving = moved / dt
     this.travelled += moved
     this.player = next
+    return staminaChange
   }
 
   private trackPack() {
@@ -371,6 +465,17 @@ export class Rescue {
     }
     this.notice = null
     switch (command) {
+      case 'skis':
+        if (this.travelMode === 'skis') this.begin('skisOff', 2.5)
+        else if (this.droppedSkis && this.skisAway) {
+          this.face(this.droppedSkis)
+          this.say('Return to your skis to put them on')
+        } else if (this.droppedSkis) this.begin('skisOn', 4)
+        break
+      case 'skisOff':
+      case 'skisOn':
+        // These commands only stop an active transition; use skis to start one.
+        break
       case 'pack': {
         if (!this.pack) {
           // Keep the pack beside the probe site and out of the digging line.
@@ -383,7 +488,7 @@ export class Rescue {
           this.say('Pack set down')
         } else if (this.packAway) {
           this.face(this.pack)
-          this.say('Walk back to your pack')
+          this.say('Return to your pack')
         } else if (!this.pack.open) {
           this.pack = { ...this.pack, open: true }
           this.record('opened')
@@ -434,11 +539,16 @@ export class Rescue {
       case 'call':
         if (!this.called) this.begin(command, 3.5)
         break
-      case 'probe':
+      case 'probe': {
         if (this.tool !== 'probe' || this.strike) return
+        const point = this.probePoint
+        const hit = Math.hypot((this.target.x - point.x) / 0.74, (this.target.z - point.z) / 0.59) <= 1
+        const probe = { hit, depth: hit ? this.depth : PROBE_LENGTH }
         this.record('firstProbe')
-        this.begin(command, 1.3, this.probePoint)
+        this.begin(command, probeDuration(probe), point)
+        this.task!.probe = probe
         break
+      }
       case 'dig': {
         if (this.tool !== 'shovel' || this.exposed) return
         if (this.strike && this.searching) {
@@ -449,11 +559,19 @@ export class Rescue {
           this.say('Move closer to the probe')
           return
         }
+        if (this.travelMode === 'skis') {
+          this.say('Take off your skis before digging', 'warning')
+          return
+        }
         if (!this.strike) this.mistakes.add('blind')
         this.record('digging')
         if (this.canDigTarget()) {
           if (!this.downhill) this.mistakes.add('uphill')
-          this.begin(command, this.digDuration() * (1 - this.digging), this.anchor)
+          this.begin(
+            command,
+            diggingTime(this.digEffort() * (1 - this.digging), this.stamina),
+            this.anchor,
+          )
         } else this.begin(command, 4, this.probePoint)
         break
       }
@@ -484,20 +602,39 @@ export class Rescue {
   private canDigTarget() {
     return this.strike ? this.withinReach : distance(this.probePoint, this.target) < 0.74
   }
-  private digDuration() {
-    return (this.downhill ? 22 : 38) * this.depth
+  private digEffort() {
+    return (this.downhill ? 22 : 38) * this.depth ** 1.4 * this.snow.resistance
   }
   private begin(kind: Job, duration: number, point = this.player) {
     if (kind === 'clear' || kind === 'care') this.face(this.target, 0.16 - this.depth)
-    this.task = { kind, duration, elapsed: 0, point: { ...point } }
+    this.task = {
+      kind,
+      duration,
+      elapsed: 0,
+      point: { ...point },
+      ...(kind === 'dig' ? { stamina: this.stamina } : {}),
+    }
     this.events.push({ text: kind, kind: 'action', time: this.seconds })
   }
-  private complete({ kind, point }: Task) {
+  private complete({ kind, point, probe }: Task) {
     switch (kind) {
+      case 'skisOff':
+        this.droppedSkis = { ...point, yaw: this.yaw }
+        this.travelMode = 'boots'
+        this.record('skisOff')
+        this.say('On foot · Skis left here')
+        break
+      case 'skisOn':
+        if (!this.droppedSkis || this.skisAway) break
+        this.droppedSkis = null
+        this.travelMode = 'skis'
+        this.record('skisOn')
+        this.say('On skis · No climbing skins')
+        break
       case 'assess':
         this.checked = true
         this.record('assessment')
-        this.say('Slide stopped · Route clear in this scenario', 'good')
+        this.say('Route clear · ' + this.snow.label + ' · Pace yourself', 'good')
         break
       case 'call':
         this.called = true
@@ -505,14 +642,18 @@ export class Rescue {
         this.say('Location sent · Rescue team en route', 'good')
         break
       case 'probe': {
+        if (!probe) break
         this.attempts.push(point)
-        const hit = Math.hypot((this.target.x - point.x) / 0.74, (this.target.z - point.z) / 0.59) <= 1
-        if (hit) {
+        this.probeResult = { ...probe, point, attempt: this.attempts.length }
+        if (probe.hit) {
           this.strike = point
           this.record('strike')
           this.tool = 'none'
-          this.say('Probe strike · ' + this.depth.toFixed(1) + ' m deep', 'good')
-        } else this.say('No contact · Try another spot')
+          this.say(
+            'Probe strike · Soft contact at ' + probe.depth.toFixed(1) + ' m · Probe left in place',
+            'good',
+          )
+        } else this.say('No contact to ' + PROBE_LENGTH.toFixed(1) + ' m · Probe withdrawn')
         break
       }
       case 'dig':
@@ -541,6 +682,8 @@ export class Rescue {
         this.record('care')
         break
     }
+    if (kind === 'skisOff' || kind === 'skisOn')
+      this.trail.push({ ...this.player, yaw: this.yaw, mode: this.travelMode, at: this.elapsed })
     if (this.cared && this.called) this.phase = 'result'
   }
 }

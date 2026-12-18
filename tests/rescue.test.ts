@@ -56,6 +56,7 @@ test('skipping the animation preserves time under snow and the same search', () 
 
 test('a pack left at the ridge costs a real return climb and blocks both tools', () => {
   const g = game()
+  g.options.rate = 1
   g.command('pack')
   g.command('beacon')
   g.command('search')
@@ -72,7 +73,7 @@ test('a pack left at the ridge costs a real return climb and blocks both tools',
   g.command('pack')
   assert.ok(g.pack)
   const before = g.burial
-  for (let i = 0; i < 1000 && g.packDistance > 1.9; i++) {
+  for (let i = 0; i < 15000 && g.packDistance > 1.9; i++) {
     g.tick(0.1, { forward: 1, right: 0, fast: true })
   }
   assert.ok(g.burial - before > 175)
@@ -173,6 +174,7 @@ test('missed probes and exploratory holes do not unbury the skier', () => {
   assert.equal(g.attempts.length, 1)
   assert.equal(g.strike, null)
   g.command('takeShovel')
+  finish(g, 'skis')
   finish(g, 'dig')
   assert.equal(g.holes.length, 1)
   assert.equal(g.exposed, false)
@@ -194,6 +196,7 @@ test('looking around mid-probe keeps the ring and strike at the original inserti
   assert.equal(g.yaw, Math.PI)
   g.player = g.digSpot
   g.command('takeShovel')
+  finish(g, 'skis')
   g.command('dig')
   assert.deepEqual(g.task?.point, point)
 })
@@ -202,6 +205,7 @@ test('the shovel is faster downhill and progress survives interruption', () => {
   const g = game()
   strike(g)
   g.command('takeShovel')
+  finish(g, 'skis')
   g.command('dig')
   const slow = g.task!.duration
   g.tick(1)
@@ -228,6 +232,7 @@ test('the rescue requires finding the skier, digging, airway, care and help', ()
   g.command('send')
   g.player = g.digSpot
   g.command('takeShovel')
+  finish(g, 'skis')
   finish(g, 'dig')
   finish(g, 'clear')
   const airway = g.burial
@@ -257,6 +262,7 @@ test('delays can mean brain injury risk, then death, only while buried', () => {
   strike(other)
   other.player = other.digSpot
   other.command('takeShovel')
+  finish(other, 'skis')
   finish(other, 'dig')
   other.tick((other.limit * 0.77 - other.elapsed) / 5)
   finish(other, 'clear')
@@ -286,6 +292,7 @@ test('the entire burial zone and every dropped pack remain reachable on the slop
 test('the review distinguishes time without gear from time to retrieve it and preserves stationary periods', async () => {
   const { replayPosition } = await import('../src/sim/replay.ts')
   const g = game()
+  g.options.rate = 1
   g.command('pack')
   const place = g.pack
   g.yaw = 0
@@ -297,7 +304,7 @@ test('the review distinguishes time without gear from time to retrieve it and pr
   g.tick(2)
   g.command('takeProbe')
   g.command('pack')
-  for (let i = 0; i < 1200 && g.packAway; i++) step()
+  for (let i = 0; i < 30000 && g.packAway; i++) step()
   const returned = g.elapsed
   g.tick(2)
   g.command('pack')
@@ -307,7 +314,7 @@ test('the review distinguishes time without gear from time to retrieve it and pr
   assert.ok(g.recoveryTime > 100 && g.recoveryTime < g.separatedTime)
   assert.equal(g.recoveryTime, returned - needed)
   assert.equal(g.log.filter((e) => e.id === 'needed').length, 1)
-  const mid = replayPosition(g, needed + 6)
+  const mid = replayPosition(g, needed + 1)
   assert.ok(distance(mid, stop) < 0.001)
   assert.deepEqual(mid.current.pack, place)
   assert.equal(mid.current.id, 'needed')

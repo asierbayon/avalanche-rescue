@@ -8,6 +8,8 @@ type Prompt = [action: Action, icon: Icon, text: string]
 const facingAnchor = (g: Rescue) => Math.abs(wrap(bearing(g.player, g.anchor) - g.yaw)) < 0.23
 
 export const workLabels: Record<Job, string> = {
+  skisOff: 'Taking off skis',
+  skisOn: 'Putting on skis',
   assess: 'Checking the slope',
   call: 'Calling mountain rescue',
   probe: 'Probing the snow',
@@ -52,10 +54,14 @@ export function prompt(g: Rescue): Prompt | null {
     if (g.searching && g.options.guided) return beaconPrompt(g)
     if (!g.withinReach) return facingAnchor(g) ? null : ['faceStrike', 'locate', 'Face probe']
     if (g.tool !== 'shovel') return g.options.guided ? gearPrompt(g, 'shovel') : null
+    if (g.travelMode === 'skis') return ['skis', 'skis', 'Take off skis to dig']
     return ['dig', 'shovel', g.digging ? 'Keep digging' : 'Start digging']
   }
   if (g.tool === 'probe') return ['probe', 'probe', 'Probe here']
-  if (g.tool === 'shovel') return ['dig', 'shovel', 'Dig here']
+  if (g.tool === 'shovel')
+    return g.travelMode === 'skis'
+      ? ['skis', 'skis', 'Take off skis to dig']
+      : ['dig', 'shovel', 'Dig here']
   if (!g.options.guided) return null
   if (!g.checked) return ['assess', 'scan', 'Check the slope']
   if (!g.called) return ['call', 'call', 'Call rescue']
@@ -97,9 +103,20 @@ export function guidance(g: Rescue): Guidance {
         'Stand downhill',
         'Move ' + (g.depth * 1.5).toFixed(1) + ' m downhill of the probe, then dig back toward it.',
       ]
+    if (g.travelMode === 'skis')
+      return [
+        'Take off your skis',
+        'Press 5 or use the action button before digging. Your skis stay here.',
+      ]
     return [
       'Dig toward the probe',
-      'Léo is ' + g.depth.toFixed(1) + ' m deep. Move snow away from the hole.',
+      'Léo is ' +
+        g.depth.toFixed(1) +
+        ' m deep. ' +
+        g.snow.label +
+        (g.stamina < 0.3
+          ? ' and low stamina make digging slower.'
+          : ' · Save your strength for digging.'),
     ]
   }
   if (!g.checked && g.player.z < 9)
@@ -107,10 +124,18 @@ export function guidance(g: Rescue): Guidance {
   if (!g.called && g.player.z < 9)
     return ['Call for help', 'Report one burial and your location from the ridge.']
   if (!g.searching) return ['Find Léo', 'Select the beacon and switch from Send to Search.']
+  if (g.stamina < 0.3 && !g.task)
+    return [
+      'Pace yourself',
+      'Stop to recover stamina. Climbing, walking through deep snow and ski steps use energy even without Hurry.',
+    ]
   if (!g.reading) {
     if (g.task?.kind === 'call')
       return ['Calling rescue', 'Sending your location and reporting one burial.']
-    return ['Pick up a signal', 'Sweep across the debris as you move downhill.']
+    return [
+      'Pick up a signal',
+      'Reception varies each rescue. Sweep closer passes across the debris until you get a reading.',
+    ]
   }
   if (g.tool === 'shovel') return ['Confirm with the probe', 'Pinpoint Léo before digging.']
   if (g.reading.turn !== null) {

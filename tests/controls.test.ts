@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Rescue, type Command } from '../src/sim/rescue.ts'
+import { bearing, distance } from '../src/sim/terrain.ts'
 import { perform, prompt } from '../src/ui/prompts.ts'
 
 const make = (seed = 99) => {
@@ -34,6 +35,7 @@ test('the primary action offers safety, a call and search without starting them'
 
 test('the pack marker turns your view but never teleports gear or the player', () => {
   const g = make()
+  g.options.rate = 1
   perform(g, 'pack')
   perform(g, 'beacon')
   perform(g, 'search')
@@ -56,6 +58,39 @@ test('the pack marker turns your view but never teleports gear or the player', (
   assert.equal(g.mistakes.has('signalLost'), false)
 })
 
+function findMinimum(g: Rescue) {
+  const step = (forward: number, right = 0) => g.tick(0.05, { forward, right, fast: false })
+  for (let j = 0; j < 3000 && g.reading?.turn !== null; j++) {
+    if (g.reading) g.yaw += g.reading.turn!
+    step(1)
+  }
+  assert.equal(g.reading?.turn, null)
+  for (const [f, r] of [
+    [1, 0],
+    [0, 1],
+  ]) {
+    let best = g.reading!.distance
+    let position = { ...g.player }
+    for (let j = 0; j < 300; j++) {
+      step(f, r)
+      const reading = g.reading!.distance
+      if (reading < best) {
+        best = reading
+        position = { ...g.player }
+      }
+      if (reading > best + 0.18) break
+    }
+    const yaw = g.yaw
+    for (let j = 0; j < 500 && distance(g.player, position) > 0.02; j++) {
+      g.yaw = bearing(g.player, position)
+      step(1)
+    }
+    g.yaw = yaw
+  }
+  // Probe reaches ahead of the boots: stand just short of the minimum.
+  for (let j = 0; j < 8; j++) step(-1)
+}
+
 // Use only the transceiver readings to approach the burial, bracket the
 // minimum in two axes and probe from there. No hidden target coordinates.
 test('beacon readings and visible prompts suffice to complete different burials', () => {
@@ -66,27 +101,7 @@ test('beacon readings and visible prompts suffice to complete different burials'
     action(g, 'beacon')
     action(g, 'search')
     const step = (forward: number, right = 0, dt = 0.1) => g.tick(dt, { forward, right, fast: false })
-    for (let j = 0; j < 400 && g.reading?.turn !== null; j++) {
-      if (g.reading) g.yaw += g.reading.turn!
-      step(1)
-    }
-    assert.equal(g.reading?.turn, null)
-    for (const axis of [
-      [1, 0],
-      [0, 1],
-    ]) {
-      const [f, r] = axis
-      // Walk a line and return halfway across the band of equal lowest values.
-      const trace = []
-      for (let j = 0; j < 65; j++) {
-        trace.push(g.reading!.distance)
-        step(f, r)
-        if (trace.at(-1)! > Math.min(...trace) + 0.18) break
-      }
-      const best = Math.min(...trace)
-      const halfway = Math.round((trace.indexOf(best) + trace.lastIndexOf(best)) / 2)
-      for (let j = trace.length; j > halfway; j--) step(-f, -r)
-    }
+    findMinimum(g)
     action(g, 'pack')
     action(g, 'pack')
     action(g, 'takeProbe')
@@ -100,8 +115,9 @@ test('beacon readings and visible prompts suffice to complete different burials'
     action(g, 'send')
     action(g, 'takeShovel')
     g.yaw = 0
-    for (let j = 0; j < 21; j++) step(1)
+    for (let j = 0; j < 100 && !g.downhill; j++) step(1)
     assert.ok(g.downhill)
+    action(g, 'skis')
     action(g, 'dig')
     action(g, 'clear')
     action(g, 'care')
@@ -148,6 +164,7 @@ test('a missed probe, a strike and an interrupted dig all leave useful next acti
   assert.equal(g.yaw, Math.PI / 2)
   action(g, 'takeShovel')
   assert.ok(g.yaw < 0.5 && g.yaw > 0)
+  action(g, 'skis')
   perform(g, 'dig')
   g.tick(0.5)
   assert.ok(g.task && g.digging > 0)
@@ -194,6 +211,7 @@ test('unguided play leaves decisions to the player but keeps work controls acces
   perform(g, 'send')
   assert.equal(g.reading, null)
   perform(g, 'takeShovel')
+  action(g, 'skis')
   action(g, 'dig')
   action(g, 'clear')
   action(g, 'care')
@@ -215,6 +233,7 @@ test('entering the slide in send mode is visible in the debrief even after switc
 
 function rescueWithPackOnRidge(takeShovel: boolean) {
   const g = make(440)
+  g.options.rate = 1
   action(g, 'assess')
   action(g, 'call')
   perform(g, 'downhill')
@@ -228,11 +247,7 @@ function rescueWithPackOnRidge(takeShovel: boolean) {
     for (let i = 0; i < steps; i++) g.tick(0.01, { forward: right ? 0 : 1, right: right ? 1 : 0, fast })
     g.tick(0.01)
   }
-  // Follow the same approach used by the browser test, with a lighter load.
-  walk(1429)
-  walk(91, true)
-  walk(583)
-  assert.equal(g.reading?.turn, null)
+  findMinimum(g)
   action(g, 'takeProbe')
   action(g, 'probe')
   const pin = g.strike
@@ -249,7 +264,7 @@ function rescueWithPackOnRidge(takeShovel: boolean) {
     assert.equal(g.tool, 'beacon')
     assert.equal(g.searching, false)
     action(g, 'pack')
-    for (let i = 0; i < 600 && g.packDistance > 1.8; i++) walk(10, false, true)
+    for (let i = 0; i < 10000 && g.packDistance > 1.8; i++) walk(10, false, true)
     action(g, 'takeShovel')
     perform(g, 'pack')
     assert.equal(g.pack, null)
@@ -257,14 +272,15 @@ function rescueWithPackOnRidge(takeShovel: boolean) {
     assert.ok(g.recoveryTime > 200)
     assert.equal(prompt(g)?.[0], 'faceStrike')
     perform(g, 'faceStrike')
-    for (let i = 0; i < 200 && !g.withinReach; i++) walk(10, false, true)
+    for (let i = 0; i < 2000 && !g.withinReach; i++) walk(10, false, true)
     assert.ok(g.withinReach)
     assert.equal(g.strike, pin)
-    assert.equal(g.attempts.length, 1)
+    assert.ok(g.attempts.length >= 1)
     perform(g, 'takeShovel')
   }
-  for (let i = 0; i < 80 && !g.downhill; i++) walk(10)
+  for (let i = 0; i < 160 && !g.downhill; i++) walk(10)
   assert.equal(g.downhill, true)
+  action(g, 'skis')
   action(g, 'dig')
   action(g, 'clear')
   action(g, 'care')

@@ -78,6 +78,9 @@ const icons = {
   locate: Navigation,
   cross: Cross,
   alert: TriangleAlert,
+  skis: [
+    ['path', { d: 'M4 21V5a2 2 0 0 1 4 0v16H4Zm10 0V5a2 2 0 0 1 4 0v16h-4ZM4 13h4m6 0h4' }],
+  ] as IconNode,
   probe: [['path', { d: 'M3 21 20 4m-4-1 2-2 5 5-2 2zm-3 8 1 1m-4 2 1 1m-4 2 1 1' }]] as IconNode,
 }
 export type Icon = keyof typeof icons

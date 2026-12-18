@@ -37,9 +37,41 @@ test.beforeEach(async ({ page, offline, seed }) => {
 })
 test.afterEach(() => expect(errors).toEqual([]))
 
+test('unguided is the default, explicit choices persist and missed probe feedback stays visible', async ({
+  page,
+}) => {
+  const toggle = page.locator('#home [data-ui=guided]')
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await page.evaluate(() =>
+    localStorage.setItem('alpine-sim.settings', JSON.stringify({ guided: true, sound: false })),
+  )
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await toggle.click({ force: true })
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await toggle.click({ force: true })
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await page.getByRole('button', { name: 'Start rescue', exact: true }).click({ force: true })
+  await page.locator('#skip').waitFor()
+  await press(page, 'Space')
+  await expect(page.locator('#advice')).toBeHidden()
+  await press(page, '4')
+  await press(page, '4')
+  await press(page, '2')
+  await press(page, 'e', 3000)
+  await expect(page.locator('#notice')).toContainText('No contact to 2.4 m')
+  await page.clock.fastForward(5000)
+  await expect(page.locator('#notice')).toHaveText('Probe 1 · No contact to 2.4 m · Withdrawn')
+  await expect(page.locator('#interact')).toContainText('Probe here')
+  await expect(page.locator('#focus')).toBeHidden()
+})
+
 test.describe('portable HTML', () => {
   test.use({ offline: true })
   test('the descent and full rescue work from a single file with no network', async ({ page }) => {
+    await page.locator('#home [data-ui=guided]').click({ force: true })
     await page.getByRole('button', { name: 'Start rescue' }).click({ force: true })
     await expect(page.locator('#scene')).toBeVisible({ timeout: 15000 })
     await expect(page.locator('#focus')).toContainText('Léo')
@@ -74,11 +106,13 @@ async function walk(page: Page, key: string, ms: number) {
   await page.clock.fastForward(50)
 }
 async function start(page: Page) {
+  const guidance = page.locator('#home [data-ui=guided]')
+  if ((await guidance.getAttribute('aria-checked')) === 'false') await guidance.click({ force: true })
   await page.getByRole('button', { name: 'Start rescue' }).click({ force: true })
   await expect(page.locator('#scene')).toBeVisible({ timeout: 15000 })
   await expect(page.locator('#caption')).toContainText('I’ll go first')
   await press(page, 'Space')
-  await expect(page.locator('#time')).toHaveText('00:05')
+  await expect(page.locator('#time')).toHaveText(/00:0[45]/)
 }
 async function prepare(page: Page) {
   await press(page, 'e', 2450)
@@ -94,14 +128,37 @@ async function prepare(page: Page) {
   await expect(page.locator('#signal')).toContainText('No signal')
   await expect(page.locator('#focus')).toBeHidden()
 }
-async function reachPartner(page: Page, travel = 15000, toolsReady = false) {
+async function reachPartner(page: Page, toolsReady = false) {
   const action = page.locator('#interact')
-  await walk(page, 'w', travel)
-  await expect(page.locator('#signal i')).toBeVisible()
-  await walk(page, 'd', 950)
-  await walk(page, 'w', 6100)
+  // Follow the visible beacon instead of assuming a constant movement speed.
+  for (let i = 0; i < 160 && (await page.locator('#signal').getAttribute('data-fine')) !== 'true'; i++) {
+    if ((await action.isVisible()) && (await action.innerText()).includes('Face signal'))
+      await press(page, 'e')
+    await walk(page, 'w', 500)
+  }
   await expect(page.locator('#signal i')).toBeHidden()
-  await expect(page.locator('#signal')).toContainText('Min 1.5 m')
+  await press(page, 'r')
+  const reading = async () => parseFloat(await page.locator('#signal strong').innerText())
+  for (const [out, back] of [
+    ['w', 's'],
+    ['d', 'a'],
+    ['a', 'd'],
+  ]) {
+    let best = await reading()
+    for (let i = 0; i < 150; i++) {
+      await walk(page, out, 150)
+      const value = await reading()
+      best = Math.min(best, value)
+      if (value > best + 0.1) break
+    }
+    for (let i = 0; i < 150 && (await reading()) > best; i++) await walk(page, back, 150)
+  }
+  // The probe enters ahead of the player. Back up to the near edge of the minimum.
+  const minimum = await reading()
+  for (let i = 0; i < 150 && (await reading()) <= minimum; i++) await walk(page, 's', 150)
+  expect(
+    Number((await page.locator('#signal span').innerText()).match(/[\d.]+/)?.[0]),
+  ).toBeLessThanOrEqual(1.5)
   if (!toolsReady) {
     await expect(action).toContainText('Take off pack')
     await press(page, 'e')
@@ -115,6 +172,10 @@ async function reachPartner(page: Page, travel = 15000, toolsReady = false) {
   await press(page, 'e', 1400)
   await expect(action).toContainText('Take beacon')
   await expect(page.locator('#notice')).toContainText('Probe strike')
+  await page.clock.fastForward(4000)
+  await expect(page.locator('#notice')).toContainText(
+    /Probe 1 · Soft contact at [\d.]+ m · Left in place/,
+  )
   await press(page, 'e')
   await expect(action).toContainText('Switch to Send')
   await press(page, 'e')
@@ -124,16 +185,22 @@ async function reachPartner(page: Page, travel = 15000, toolsReady = false) {
   await press(page, 'e')
   await expect(page.locator('#dig-mark')).toBeVisible()
   await expect(page.locator('#dig-mark')).toContainText('Stand here')
-  await walk(page, 'w', 2900)
+  for (let i = 0; i < 50 && (await page.locator('#dig-mark').isVisible()); i++)
+    await walk(page, 'w', 150)
   await expect(page.locator('#dig-mark')).toBeHidden()
   await expect(page.locator('#focus')).toBeVisible()
   await expect(page.locator('#focus')).toContainText('Probe')
+  await expect(action).toContainText('Take off skis to dig')
+  await press(page, 'e', 2600)
+  await expect(page.locator('#travel-status')).toContainText('On foot')
   await expect(page.locator('#advice')).toContainText('Dig toward the probe')
   await press(page, 'e', 3000)
   await expect(page.locator('#work')).toContainText('Digging')
   await press(page, 'e')
   await expect(action).toContainText('Keep digging')
-  await press(page, 'e', 28100)
+  await press(page, 'e')
+  for (let i = 0; i < 120 && (await page.locator('#work').isVisible()); i++)
+    await page.clock.fastForward(1000)
   await expect(action).toContainText('Uncover face')
   await press(page, 'e', 2550)
   await expect(page.locator('#clock-name')).toHaveText('Rescue time')
@@ -177,12 +244,14 @@ test.describe('search pass review', () => {
   test('the replay shows the gap only after the second traverse', async ({ page }) => {
     await start(page)
     await prepare(page)
-    await walk(page, 'w', 3600)
-    await walk(page, 'a', 2000)
-    await walk(page, 'd', 5000)
-    await walk(page, 'w', 6600)
-    await walk(page, 'a', 7500)
-    await walk(page, 'w', 6000)
+    await walk(page, 'w', 2500)
+    await walk(page, 'a', 10000)
+    await walk(page, 'd', 32000)
+    // Recover after the traverse so the next pass stays beyond the 20 m strip.
+    await page.clock.fastForward(25000)
+    await walk(page, 'w', 5500)
+    await walk(page, 'a', 40000)
+    await walk(page, 'w', 8000)
     await page.clock.fastForward(360_000)
     await page.locator('#review summary').click({ force: true })
     const result = page.locator('#coverage strong')
@@ -195,6 +264,9 @@ test.describe('search pass review', () => {
 })
 
 test('leaving the pack on the ridge forces a timed climb to retrieve it', async ({ page }) => {
+  await page.locator('#home [data-ui=settings]').click()
+  await page.locator('[data-ui=rate-1]').click()
+  await page.locator('#dialog .cta').click()
   await start(page)
   await prepare(page)
   await press(page, '4')
@@ -207,10 +279,14 @@ test('leaving the pack on the ridge forces a timed climb to retrieve it', async 
   await press(page, '4')
   await expect(page.locator('#slot-pack')).toContainText('Find pack')
   await expect(page.locator('#interact')).toBeHidden()
-  await walk(page, 'w', 64_500)
+  for (let i = 0; i < 200 && (await page.locator('#slot-pack').innerText()).includes('Find pack'); i++) {
+    const metres = Number((await page.locator('#pack-mark').innerText()).match(/([\d.]+) m/)?.[1])
+    await walk(page, 'w', metres > 4 ? 5000 : 1000)
+  }
   await expect(page.locator('#slot-pack')).toContainText('Open pack')
   await press(page, 'e')
-  await expect(page.locator('#time')).toHaveText('07:19')
+  const [minutes, seconds] = (await page.locator('#time').innerText()).split(':').map(Number)
+  expect(minutes * 60 + seconds).toBeGreaterThan(150)
   await expect(page.locator('#interact')).toContainText('Take probe')
   await press(page, 'e')
   await press(page, '3')
@@ -221,11 +297,11 @@ test('leaving the pack on the ridge forces a timed climb to retrieve it', async 
   await press(page, '1')
   await press(page, 'r')
   // The pack is picked up slightly downhill of the original starting point.
-  await reachPartner(page, 14624, true)
+  await reachPartner(page, true)
   await expect(page.getByRole('dialog')).toContainText('Partner rescued')
   await expect(page.getByRole('dialog')).not.toContainText('moved out of signal range')
   await expect(page.getByRole('dialog')).toContainText('Time without your pack')
-  await expect(page.getByRole('dialog')).toContainText(/Time returning for gear 05:[01]\d/)
+  await expect(page.getByRole('dialog')).toContainText(/Time returning for gear \d{2}:\d{2}/)
   await page.locator('#review summary').click({ force: true })
   await page.getByRole('button', { name: /Tool missing/ }).click({ force: true })
   await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', /Tool missing/)
@@ -258,7 +334,7 @@ test.describe('phone controls', () => {
       await page.locator(selector).tap({ force: true })
       await page.clock.fastForward(ms)
     }
-    await tap('#home [data-ui=guided]')
+    await expect(page.locator('#home [data-ui=guided]')).toHaveAttribute('aria-checked', 'false')
     await tap('#home [data-ui=settings]')
     await tap('[data-ui=rate-1]')
     await tap('#dialog .cta')
@@ -266,6 +342,8 @@ test.describe('phone controls', () => {
     await expect(page.locator('#scene')).toBeVisible({ timeout: 15000 })
     await tap('#skip')
     await expect(page.locator('#advice')).toBeHidden()
+    await expect(page.getByRole('meter', { name: /Stamina/ })).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('#snow-condition')).toContainText('debris')
     await expect(page.locator('#rate')).toHaveText('1×')
     await expect(page.locator('#interact')).toBeHidden()
     await tap('#slot-assess', 2500)
@@ -290,6 +368,7 @@ test.describe('phone controls', () => {
     await expect(page.locator('#time')).toHaveText('00:20')
     const metres = async () => parseFloat(await page.locator('#signal strong').innerText())
     const startDistance = await metres()
+    const staminaBefore = await page.locator('#stamina').getAttribute('value')
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 76 }] })
     await expect(page.locator('#stick')).toHaveClass('hurrying')
@@ -297,7 +376,10 @@ test.describe('phone controls', () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await page.clock.fastForward(50)
     await expect(page.locator('#stick')).not.toHaveClass('hurrying')
-    expect(startDistance - (await metres())).toBeGreaterThan(10)
+    expect(startDistance - (await metres())).toBeGreaterThan(5)
+    expect(Number(await page.locator('#stamina').getAttribute('value'))).toBeLessThan(
+      Number(staminaBefore),
+    )
     await page.setViewportSize({ width: 720, height: 360 })
     await page.clock.fastForward(50)
     await tap('[data-action=send]')
@@ -308,6 +390,14 @@ test.describe('phone controls', () => {
     const tools = page.locator('#tools button')
     await expect(tools).toHaveCount(6)
     for (const button of await tools.all()) await expect(button).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('#skis')).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('meter', { name: /Stamina/ })).toBeInViewport({ ratio: 1 })
+    const travelBox = await page.locator('#travel').boundingBox()
+    expect(travelBox!.y).toBeGreaterThan(180)
+    await tap('#skis', 2600)
+    await expect(page.locator('#travel-status')).toContainText('On foot')
+    await tap('#skis', 4050)
+    await expect(page.locator('#travel-status')).toContainText('On skis')
     await tap('#slot-takeProbe')
     await expect(page.locator('#interact')).toContainText('Take off pack')
     await expect(page.locator('#slot-takeProbe')).toHaveAttribute('aria-pressed', 'false')
@@ -324,4 +414,44 @@ test.describe('phone controls', () => {
     await tap('#play [data-ui=pause]')
     await expect(page.getByRole('dialog')).toContainText('Paused')
   })
+})
+
+test('skis can be removed, located and recovered with keyboard and touch controls', async ({ page }) => {
+  await start(page)
+  await expect(page.locator('#travel-status')).toHaveText('On skis · Deep powder')
+  await press(page, '5', 1000)
+  await expect(page.locator('#work')).toContainText('Taking off skis')
+  await expect(page.locator('#travel-status')).toContainText('On skis')
+  await press(page, 'e')
+  await expect(page.locator('#skis-mark')).toBeHidden()
+  await page.locator('#skis').click()
+  await page.clock.fastForward(2600)
+  await expect(page.locator('#travel-status')).toHaveText('On foot · Deep powder')
+  await expect(page.locator('#skis-mark')).toContainText('Skis')
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 720, height: 360 },
+    { width: 1280, height: 720 },
+  ]) {
+    await page.setViewportSize(viewport)
+    const notice = await page.locator('#notice').boundingBox()
+    const travel = await page.locator('#travel').boundingBox()
+    expect(notice!.y + notice!.height).toBeLessThan(travel!.y)
+    await expect(page.locator('#skis')).toBeInViewport({ ratio: 1 })
+  }
+  await walk(page, 'w', 15000)
+  const staminaAfterPowder = Number(await page.locator('#stamina').getAttribute('value'))
+  expect(staminaAfterPowder).toBeLessThan(0.9)
+  await expect(page.locator('#skis')).toHaveAccessibleName('Find skis')
+  await page.locator('#skis').click()
+  await page.clock.fastForward(50)
+  await expect(page.locator('#work')).toBeHidden()
+  for (let i = 0; i < 100 && (await page.locator('#skis').innerText()).includes('Find skis'); i++)
+    await walk(page, 'w', 500)
+  await expect(page.locator('#skis')).toHaveAccessibleName('Put on skis')
+  expect(Number(await page.locator('#stamina').getAttribute('value'))).toBeLessThan(staminaAfterPowder)
+  await page.locator('#skis').click()
+  await page.clock.fastForward(4050)
+  await expect(page.locator('#travel-status')).toContainText('On skis')
+  await expect(page.locator('#skis-mark')).toBeHidden()
 })

@@ -11,7 +11,7 @@ export type Preferences = Options & {
 
 export function getPreferences(): Preferences {
   const prefs: Preferences = {
-    guided: true,
+    guided: false,
     rate: 5,
     sound: true,
     motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -20,7 +20,10 @@ export function getPreferences(): Preferences {
   }
   try {
     const saved = JSON.parse(localStorage.getItem('alpine-sim.settings') || '{}')
-    for (const k of ['guided', 'sound', 'motion'] as const) {
+    // The old key also stored the former enabled default. Start unguided once
+    // on migration; from now on an explicit choice is remembered separately.
+    if (typeof saved.guidance === 'boolean') prefs.guided = saved.guidance
+    for (const k of ['sound', 'motion'] as const) {
       if (typeof saved[k] === 'boolean') prefs[k] = saved[k]
     }
     if ([1, 5, 8].includes(saved.rate)) prefs.rate = saved.rate
@@ -36,7 +39,8 @@ export function getPreferences(): Preferences {
 
 export function applyPreferences(prefs: Preferences) {
   try {
-    localStorage.setItem('alpine-sim.settings', JSON.stringify(prefs))
+    const { guided, ...rest } = prefs
+    localStorage.setItem('alpine-sim.settings', JSON.stringify({ ...rest, guidance: guided }))
   } catch {
     /* optional */
   }
@@ -79,12 +83,12 @@ const guide: [Icon, string, string][][] = [
     [
       'beacon',
       'Search the debris',
-      'Your beacon starts in Send. Select it and switch to Search. Follow falling readings downhill. Keep your pack with you until you need the probe.',
+      'Your beacon starts in Send. Select it and switch to Search. Reception range varies each rescue; use closer passes if you have no signal. Follow falling readings. Keep your pack with you until you need the probe.',
     ],
     [
       'probe',
       'Pinpoint the lowest reading',
-      'Below 3 m, move in a cross without rotating. At the minimum, open your pack and probe in a tight spiral. Leave the probe at a strike.',
+      'Below 3 m, move in a cross without rotating. Probe the minimum, then work outward at roughly 25 cm spacing. A strike stops at soft contact and leaves the probe planted with a depth reading. A miss reaches 2.4 m and withdraws. The last result stays visible even with guidance off.',
     ],
     [
       'beacon',
@@ -94,7 +98,7 @@ const guide: [Icon, string, string][][] = [
     [
       'shovel',
       'Dig toward the probe',
-      'Start downhill, about 1½ times the burial depth away. Move snow away from the hole. Uncover the face and check breathing.',
+      'Start downhill, about 1½ times the burial depth away. Dense debris and deeper burials take more work. Low stamina slows digging; progress stays if you stop. Uncover the face and check breathing.',
     ],
   ],
   [
@@ -102,6 +106,16 @@ const guide: [Icon, string, string][][] = [
       'gamepad',
       'Move and turn',
       'Move with W A S D and hold Shift to hurry. Drag or use the arrow keys to look. On touch screens, swipe to look and drag the stick to move. Pull past its ring to hurry.',
+    ],
+    [
+      'skis',
+      'Skis and snow',
+      'You start on skis without climbing skins. Press 5 or tap Take off skis to leave them here. Return to put them on again. Powder is very slow on foot, especially uphill. The exposed bed is firmer; rough debris slows skis. Searching and probing work on skis; take them off before digging.',
+    ],
+    [
+      'timer',
+      'Pace your effort',
+      'Hurrying and digging drain stamina. Low stamina slows movement and shovel work. Sideways and backward ski steps, flat ski travel and climbing also drain stamina without Hurry. Walking uphill or through deep snow also drains stamina without Hurry; deeper snow and steeper climbs cost more. Forward downhill gliding and easy walking on supportive ground recover it slowly; stop to recover faster while the burial clock runs. The stamina meter and snow condition stay visible with guidance off. These are game mechanics.',
     ],
     [
       'mouse',
@@ -343,6 +357,7 @@ export class Panels {
         <div><time>${formatTime(g.elapsed)}</time>Rescue time</div>
         <div><time>${g.attempts.length}</time>Probes</div>
       </div>
+      <p class="note">${g.snow.label} · ${g.depth.toFixed(1)} m burial · ${g.receptionRange} m reception. Retry slope keeps these conditions.</p>
       ${comparison ? '<p class="comparison">' + comparison + '</p>' : ''}
       ${
         tips.length

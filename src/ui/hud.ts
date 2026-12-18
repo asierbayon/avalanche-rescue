@@ -68,8 +68,11 @@ export class Hud {
         </div>
         <div id="stick" aria-label="Drag to move, past the ring to hurry"><i>${svg('fast')}</i></div>
         <div class="crosshair"></div>
-        <div id="notice" role="status" hidden></div>
         <div id="foot-controls">
+          <div id="notice" role="status" hidden></div>
+          <div id="travel"><span id="travel-status"></span><button id="skis" data-action="skis"></button>
+            <div id="effort"><label for="stamina">Stamina <span id="stamina-value"></span></label><meter id="stamina" min="0" max="1" low="0.3" high="0.6" optimum="1" value="1"></meter><span id="snow-condition"></span></div>
+          </div>
           <button id="interact" data-ui="interact" hidden></button>
           <div id="work" hidden>
             <div><strong></strong><span></span></div>
@@ -91,7 +94,7 @@ export class Hud {
           <span>${svg('mouse')} Drag to look</span></button>
         <button id="reset-view" data-action="downhill"><kbd>R</kbd> Look downhill ${svg('compass')}</button>
       </div>
-      ${tag('focus')}${tag('pack-mark')}${tag('dig-mark')}`
+      ${tag('skis-mark')}${tag('focus')}${tag('pack-mark')}${tag('dig-mark')}`
   }
 
   draw(g: Rescue, world: RescueWorld) {
@@ -103,7 +106,7 @@ export class Hud {
     show(el('#opening'), intro && g.intro < BURIED)
     show(el('#caption'), intro)
     show(el('#clock'), !intro || g.intro >= BURIED)
-    for (const name of ['focus', 'pack-mark', 'dig-mark']) show(el('#' + name), false)
+    for (const name of ['focus', 'pack-mark', 'dig-mark', 'skis-mark']) show(el('#' + name), false)
     this.clock(g)
     if (intro) {
       this.opening(g, world)
@@ -118,14 +121,42 @@ export class Hud {
       write(el('#advice h3'), title)
       write(el('#advice p'), tip)
     }
+    const skiLabel = g.travelMode === 'skis' ? 'Take off skis' : g.skisAway ? 'Find skis' : 'Put on skis'
+    const skiButton = el<HTMLButtonElement>('#skis')
+    html(skiButton, svg('skis') + skiLabel + '<kbd>5</kbd>')
+    skiButton.disabled = !!g.task
+    skiButton.setAttribute('aria-label', skiLabel)
+    write(
+      el('#travel-status'),
+      (g.travelMode === 'skis' ? 'On skis' : 'On foot') + ' · ' + g.surface.label,
+    )
+    el<HTMLMeterElement>('#stamina').value = g.stamina
+    write(el('#stamina-value'), Math.round(g.stamina * 100) + '%')
+    el('#effort').dataset.tired = String(g.stamina < 0.3)
+    write(el('#snow-condition'), g.snow.label)
+    el('#effort').title =
+      'Hurrying, digging, ski steps and flat or uphill ski travel drain stamina. Walking uphill or through deep snow also drains stamina. Downhill gliding, easy walking on supportive ground or stopping restores it. Dense snow takes more work.'
     this.equipment(g)
     this.actions(g)
     this.reading(g)
     const notice = el('#notice')
-    show(notice, !!g.notice)
+    const result = g.probeResult
+    const feedback =
+      result && !g.exposed && !g.probing && (result.hit || g.tool === 'probe')
+        ? 'Probe ' +
+          result.attempt +
+          ' · ' +
+          (result.hit
+            ? 'Soft contact at ' + result.depth.toFixed(1) + ' m · Left in place'
+            : 'No contact to ' + result.depth.toFixed(1) + ' m · Withdrawn')
+        : ''
+    show(notice, !!g.notice || !!feedback)
     if (g.notice) {
       notice.dataset.kind = g.notice.kind
       write(notice, g.notice.text)
+    } else if (feedback) {
+      notice.dataset.kind = result!.hit ? 'good' : 'notice'
+      write(notice, feedback)
     }
     this.markers(g, world)
   }
@@ -168,6 +199,18 @@ export class Hud {
   }
 
   private markers(g: Rescue, world: RescueWorld) {
+    if (g.droppedSkis) {
+      const d = Math.hypot(g.player.x - g.droppedSkis.x, g.player.z - g.droppedSkis.z)
+      this.mark(
+        'skis-mark',
+        world,
+        g.droppedSkis,
+        0.2,
+        'Skis · ' + d.toFixed(d < 5 ? 1 : 0) + ' m',
+        'skis',
+        true,
+      )
+    }
     if (g.pack) {
       const distance = g.packDistance
       const lookingAtPack = Math.abs(wrap(bearing(g.player, g.pack) - g.yaw)) < 1
@@ -222,7 +265,15 @@ export class Hud {
         const box = el(selector).getBoundingClientRect()
         if (overlaps(box)) minY = Math.max(minY, box.bottom + 54)
       }
-      for (const selector of ['#notice', '#interact', '#work', '#tools', '#stick', '#caption']) {
+      for (const selector of [
+        '#notice',
+        '#interact',
+        '#work',
+        '#tools',
+        '#travel',
+        '#stick',
+        '#caption',
+      ]) {
         const box = el(selector).getBoundingClientRect()
         if (overlaps(box)) maxY = Math.min(maxY, box.top - 9)
       }
@@ -285,7 +336,17 @@ export class Hud {
     show(work, !!g.task)
     if (g.task) {
       const { kind, elapsed, duration } = g.task
-      write(el('#work strong'), workLabels[kind])
+      const probing = g.probing
+      write(
+        el('#work strong'),
+        probing
+          ? probing.contact
+            ? 'Soft contact'
+            : probing.withdrawing
+              ? 'Withdrawing probe'
+              : 'Probing · ' + probing.depth.toFixed(1) + ' m'
+          : workLabels[kind],
+      )
       write(el('#work span'), Math.ceil(duration - elapsed) + 's')
       el('.work-track div').style.transform = 'scaleX(' + elapsed / duration + ')'
     } else if (current) {

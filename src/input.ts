@@ -9,6 +9,7 @@ const keys: Record<string, Action> = {
   Digit2: 'takeProbe',
   Digit3: 'takeShovel',
   Digit4: 'pack',
+  Digit5: 'skis',
   KeyC: 'call',
   KeyX: 'assess',
   KeyR: 'downhill',

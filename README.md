@@ -20,9 +20,9 @@ npm ci
 npm run dev
 ```
 
-**Start rescue** plays the descent. When the snow settles, you start on the ridge facing downhill. Your beacon starts in **Send**. Select it with **1**, then press **M** to switch to **Search**. Sweep across the debris to pick up a signal.
+**Start rescue** plays the descent. When the snow settles, you start on skis on the ridge facing downhill. Your beacon starts in **Send**. Select it with **1**, then press **M** to switch to **Search**. Sweep across the debris to pick up a signal.
 
-Guided mode suggests actions and marks the probe and digging position. Switch it off to choose when to check the slope, call and change tools on your own. The field guide and pause menu stop the clock. The call is simulated and never contacts a real service.
+Play starts unguided: choose when to check the slope, call and change tools yourself. Guided mode is an optional switch that suggests actions and marks the probe and digging position. Your choice is remembered; settings saved under the former guided default start unguided once on upgrade. The field guide and pause menu stop the clock. The call is simulated and never contacts a real service.
 
 After a rescue, open **Review search route and timeline**. Scrub the replay to see the blue strips swept in **Search** up to the first signal. Pink marks gaps between passes. The estimate counts 1 m² squares of debris between tracks and excludes the outer edges. The game uses a 20 m practice strip for this slope, independent of the simulated beacon’s reception range.
 
@@ -51,9 +51,12 @@ After a rescue, open **Review search route and timeline**. Scrub the replay to s
 | Change mode with the beacon in hand         | M                          | Tap Send or Search                         |
 | Take out the probe or shovel                | 2 or 3                     | Probe or Shovel                            |
 | Take off, open, put on or locate the pack   | 4                          | Pack button                                |
+| Take off, put on or locate skis             | 5                          | Skis button                                |
 | Look downhill                               | R                          | Compass button                             |
 | Field guide and pause                       | H and Escape               | Book and pause icons                       |
 | Skip the opening                            | Space                      | Skip intro                                 |
+
+You start on skis without climbing skins. Press **5** or use **Take off skis** to leave them at your feet; return to that spot to put them back on. Transitions take time and can be stopped with **E**. Take your skis off before digging; searching and probing remain available on skis. Powder is very slow on foot, especially uphill. The exposed slide bed is more supportive in this scenario, while rough debris slows skis. Sideways and backward ski steps are slower than forward travel. The HUD shows your travel mode and the snow underfoot. See [movement assumptions and sources](docs/movement.md).
 
 The beacon stays with you. To get a tool out of the pack, take the pack off, open it and select the tool. Each tool you take stays with you when you switch equipment. If you move out of reach, **Find pack** turns you toward the pack.
 
@@ -61,7 +64,19 @@ The beacon has a limited range. Follow falling readings. Below 3 m the arrow dis
 
 A strike leaves the probe in the snow. Léo is the only person buried in this scenario, so the transceiver search is complete. Select the beacon and switch back to **Send** before digging. Both mode changes appear in the review timeline.
 
+Probing inserts a marked 2.4 m shaft perpendicular to the slope. A hit stops at the measured depth with a muted contact sound; the probe remains planted. A miss reaches full length and is withdrawn, leaving a small hole. The last attempt number, contact result and depth remain visible even with guidance off and sound muted. No contact is reported before the tip reaches it, and cancelling does not count as a completed attempt. The game's soft-contact feedback and roughly 25 cm search spacing are based on [Avalanche Canada's probing guide](https://avysavvy.avalanche.ca/en-ca/probing) and [pinpoint-search glossary](https://avalanche.ca/glossary).
+
 Take the shovel and move downhill of the probe. Digging there is faster. You can stop, move and resume without losing progress. Uncover Léo’s face, check his breathing and make sure help has been called.
+
+## Changing conditions and stamina
+
+Each new rescue draws loose, settled or dense debris and a beacon reception range of 28–44 m. Retry slope preserves those conditions, the burial and the time budget so you can compare approaches. If no signal appears, use closer search passes. The debrief reveals the reception range.
+
+Hurrying, sideways and backward ski steps, flat ski travel and uphill ski travel drain stamina. Walking uphill or through deep snow also drains stamina without Hurry; deeper snow and steeper climbs cost more. Forward downhill gliding and easy walking on supportive ground restore it slowly; stopping restores it faster while the clock keeps running. Low stamina slows both travel and digging. Digging also drains stamina, so sprinting all the way to the probe leaves less strength for excavation. You can always move and dig, even with an empty meter.
+
+Dense snow takes more shovel work, and digging effort increases with burial depth. Starting downhill still helps. Stopping preserves excavation progress, so you can reposition or recover before continuing. The HUD shows stamina and snow conditions even with guidance off. These values are fictional game mechanics.
+
+The shovel, snow release and digging sounds follow the same effort as excavation: strokes slow continuously as stamina falls, reaching roughly half the fresh cadence when exhausted. Each resumed dig finishes on a complete stroke.
 
 ## The clocks and outcomes
 
